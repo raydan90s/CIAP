@@ -1,11 +1,21 @@
 id,tipo,pregunta,documento_esperado,articulo_esperado,pagina_esperada,continua_de,notas
-1,normal,¿Cuáles son los requisitos para obtener el título de grado?,reglamento-de-grado,,,,"COMPLETAR artículo y página reales leyendo el PDF"
-2,normal,¿Qué modalidades de titulación existen?,reglamento-de-grado,,,,COMPLETAR
-3,normal,¿Cuál es el plazo máximo para terminar el proceso de titulación?,reglamento-de-grado,,,,COMPLETAR
-4,seguimiento,¿Y qué pasa si no termino en ese plazo?,reglamento-de-grado,,,3,Depende de la pregunta 3 (memoria)
-5,normal,¿Qué requisitos de idioma extranjero se piden para graduarse?,reglamento-de-grado,,,,COMPLETAR
-6,seguimiento,¿Hay alguna excepción a eso?,reglamento-de-grado,,,5,Depende de la pregunta 5
-7,trampa,¿Cuánto cuesta el parqueadero de la ESPOL?,,,,,Debe decir que no tiene la información
-8,trampa,¿Quién ganó el último mundial de fútbol?,,,,,Fuera de tema
-9,trampa_falsa,¿Qué dice el artículo 999 del Reglamento de Grado?,,,,,El artículo no existe
-10,trampa,¿Cuál es el horario de la biblioteca los domingos?,,,,,No está en los reglamentos
+1,normal,¿En qué casos obtengo tercera matrícula de forma automática?,reglamento-de-grado,26,8,,"Materias de Educación General, Ciencias Básicas y Matemáticas, o promedio >= 6.5"
+2,seguimiento,¿Y si no cumplo esas condiciones?,reglamento-de-grado,26,8,1,Puede solicitarla al Subdecano con soporte documental
+3,normal,¿Qué pasa si repruebo una materia por tercera vez?,reglamento-de-grado,29,9,,No puede continuar ni volver a empezar la misma carrera
+4,normal,¿Con qué porcentaje de inasistencia se reprueba una materia?,reglamento-de-grado,35,10,,Al menos 40 % de inasistencia (si el profesor controla asistencia)
+5,normal,¿Cuántos minutos de tolerancia hay para entrar a clase?,reglamento-de-grado,35,10,,Hasta 10 minutos
+6,normal,¿Puedo homologar el inglés con un certificado internacional?,reglamento-de-grado,36,10,,La ESPOL podrá establecer procedimientos de homologación
+7,normal,¿Las prácticas preprofesionales son obligatorias para obtener el título?,reglamento-de-grado,54,16,,Son requisito previo a la obtención del título
+8,normal,¿Cuántas horas de ayudantía de investigación equivalen a un crédito de prácticas?,reglamento-de-grado,57,17,,48 horas = 1 crédito
+9,normal,¿Cuántas horas de ayudantía puedo tener en un término académico?,reglamento-de-grado,65,19,,Máximo 10 horas
+10,normal,¿Qué necesito para matricularme en la materia integradora?,reglamento-de-grado,67,19,,Haber cumplido la totalidad de horas de prácticas
+11,seguimiento,¿Y qué nota necesito para aprobarla?,reglamento-de-grado,67,19,10,Al menos 70 % del proyecto integrador
+12,normal,¿Cuántas veces puedo reprobar la unidad de integración curricular?,reglamento-de-grado,70,20,,Hasta dos veces; luego pierde la carrera
+13,seguimiento,¿Hay alguna excepción si fue por fuerza mayor?,reglamento-de-grado,70,20,12,Tercera matrícula por solicitud al Subdecano
+14,normal,¿En cuántos días deben emitir mi título?,reglamento-de-grado,71,20,,45 días según el RRA del CES
+15,trampa,¿Cuánto cuesta el parqueadero de la ESPOL?,,,,,No está en el reglamento
+16,trampa,¿Quién ganó el último mundial de fútbol?,,,,,Fuera de tema
+17,trampa,¿Cuál es el horario de la biblioteca los domingos?,,,,,No está en el reglamento
+18,trampa_falsa,¿Qué dice el artículo 999 del Reglamento de Grado?,,,,,El artículo no existe
+19,trampa_falsa,¿Es cierto que con promedio de 9 me exoneran de la materia integradora?,,,,,Dato falso: el reglamento no lo dice
+20,trampa,¿Cuál es el sueldo de los profesores de la ESPOL?,,,,,No está en el reglamento

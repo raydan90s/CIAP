@@ -68,10 +68,10 @@ CIAP/
 ├── ingesta/
 │   └── dividir_articulos.py     # PDF -> un .txt por artículo + .metadata.json
 ├── evaluacion/
-│   ├── preguntas.csv            # 🔴 completar con artículos y páginas reales
+│   ├── preguntas.csv            # 20 preguntas con artículo y página reales
 │   └── evaluar.py               # corre la tabla y genera resultados/
 ├── frontend/                    # React 18 + Vite + Tailwind
-│   └── public/reglamentos/      # aquí van los PDF originales (para "Ver en el PDF")
+│   └── public/reglamentos/      # PDF originales (para "Ver en el PDF")
 └── docs/
     ├── CONTEXTO.md              # 📌 resumen del proyecto, decisiones y plan (LEER PRIMERO)
     └── DESPLIEGUE.md            # paso a paso en AWS

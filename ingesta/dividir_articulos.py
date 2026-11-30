@@ -24,11 +24,11 @@ import sys
 import unicodedata
 from pathlib import Path
 
-# "Artículo 12.-", "Art. 12.", "ARTÍCULO 12:", "Artículo 12 bis.-" al inicio de línea.
+# "Artículo 12.-", "Art. 12.", "ARTÍCULO 12:", "Artículo 12 bis.-", "Artículo 61.1.-" al inicio de línea.
 # Exige la puntuación del encabezado para no confundirlo con una referencia
 # como "artículo 30 de la Ley..." que quedó al inicio de una línea.
 PATRON_ARTICULO = re.compile(
-    r"^\s*(?:art[íi]culo|art\.)\s*(\d+)\s*[ºo°]?\s*((?:bis|ter|quater)\b)?\s*[.\-–:]",
+    r"^\s*(?:art[íi]culo|art\.)\s*(\d+)(?:\.(\d+))?\s*[ºo°]?\s*((?:bis|ter|quater)\b)?\s*[.\-–:]",
     re.IGNORECASE,
 )
 # Disposiciones generales, transitorias, finales y derogatorias.
@@ -37,6 +37,18 @@ PATRON_DISPOSICION = re.compile(
     r"(?:\s+(?:primera|segunda|tercera|cuarta|quinta|sexta|s[ée]ptima|octava|novena|d[ée]cima|\w+))?)",
     re.IGNORECASE,
 )
+# Encabezados de estructura en MAYÚSCULAS: "CAPÍTULO 3 FINALIZACIÓN DE ESTUDIOS",
+# "TÍTULO 3 VINCULACIÓN CAPÍTULO 1 ...". Se distingue de "título" en minúsculas
+# dentro del texto porque es sensible a mayúsculas.
+PATRON_SECCION = re.compile(r"^(?:CAP[ÍI]TULO|T[ÍI]TULO)\s+\d+\b")
+
+
+def nombre_seccion(linea):
+    """"TÍTULO 3 VINCULACIÓN CAPÍTULO 1 VINCULACIÓN CON LA SOCIEDAD" -> "Vinculación con la sociedad"."""
+    resto = re.split(r"(?:CAP[ÍI]TULO|T[ÍI]TULO)\s+\d+\s*", linea)[-1].strip(" .-–")
+    return resto.capitalize() if resto else None
+
+
 # Un artículo con más texto que esto se parte en varias piezas (la KB igual lo
 # vuelve a cortar, pero así los metadatos de página quedan más precisos).
 MAX_CARACTERES = 6000
@@ -68,9 +80,16 @@ def limpiar_linea(linea):
     return re.sub(r"[ \t]+", " ", linea).strip()
 
 
+def forma(linea):
+    """La línea con los números cambiados por #: "Página 2 de 22" y "Página 3 de 22" son el mismo pie."""
+    return re.sub(r"\d+", "#", linea)
+
+
 def es_ruido(linea, repetidas):
     """Encabezados y pies de página que se repiten en todas las hojas, o números de página."""
-    return not linea or linea in repetidas or re.fullmatch(r"(p[áa]g(ina)?\.?\s*)?\d+(\s*(de|/)\s*\d+)?", linea, re.I)
+    if PATRON_ARTICULO.match(linea) or PATRON_DISPOSICION.match(linea):
+        return False  # "Artículo #.-" puede repetir forma en cada hoja y nunca es ruido
+    return not linea or forma(linea) in repetidas or re.fullmatch(r"(p[áa]g(ina)?\.?\s*)?\d+(\s*(de|/)\s*\d+)?", linea, re.I)
 
 
 def lineas_repetidas(paginas):
@@ -79,7 +98,7 @@ def lineas_repetidas(paginas):
 
     conteo = Counter()
     for _, texto in paginas:
-        conteo.update({limpiar_linea(l) for l in texto.splitlines() if limpiar_linea(l)})
+        conteo.update({forma(limpiar_linea(l)) for l in texto.splitlines() if limpiar_linea(l)})
     umbral = max(3, int(len(paginas) * 0.6))
     return {linea for linea, n in conteo.items() if n >= umbral and len(linea) < 120}
 
@@ -89,13 +108,24 @@ def dividir(paginas):
     repetidas = lineas_repetidas(paginas)
     unidades = []
     ultimo_articulo = 0
-    actual = {"tipo": "preambulo", "clave": "preambulo", "articulo": None, "pagina_inicio": 1, "pagina_fin": 1, "lineas": []}
+    seccion = None
+    en_encabezado = False
+    actual = {"seccion": None, "tipo": "preambulo", "clave": "preambulo", "articulo": None, "pagina_inicio": 1, "pagina_fin": 1, "lineas": []}
 
     for numero, texto in paginas:
         for cruda in texto.splitlines():
             linea = limpiar_linea(cruda)
             if es_ruido(linea, repetidas):
                 continue
+            if PATRON_SECCION.match(linea):
+                seccion = nombre_seccion(linea)
+                en_encabezado = True
+                continue
+            if en_encabezado and linea.isupper() and not PATRON_ARTICULO.match(linea):
+                # El nombre del capítulo puede venir en las líneas siguientes, en mayúsculas.
+                seccion = f"{seccion} {linea.lower()}" if seccion else linea.capitalize()
+                continue
+            en_encabezado = False
             m_art = PATRON_ARTICULO.match(linea)
             if m_art and int(m_art.group(1)) < ultimo_articulo:
                 m_art = None  # número menor que el anterior: es una referencia, no un encabezado
@@ -104,14 +134,15 @@ def dividir(paginas):
                 if actual["lineas"]:
                     unidades.append(actual)
                 if m_art:
-                    ultimo_articulo = int(m_art.group(1))
-                    articulo = m_art.group(1) + (f" {m_art.group(2).lower()}" if m_art.group(2) else "")
-                    actual = {"tipo": "articulo", "clave": f"art-{int(m_art.group(1)):03d}" + (f"-{m_art.group(2).lower()}" if m_art.group(2) else ""),
-                              "articulo": articulo}
+                    numero_art, sub, extra = m_art.group(1), m_art.group(2), (m_art.group(3) or "").lower()
+                    ultimo_articulo = int(numero_art)
+                    articulo = numero_art + (f".{sub}" if sub else "") + (f" {extra}" if extra else "")
+                    clave = f"art-{int(numero_art):03d}" + (f".{sub}" if sub else "") + (f"-{extra}" if extra else "")
+                    actual = {"tipo": "articulo", "clave": clave, "articulo": articulo}
                 else:
                     nombre = re.sub(r"\s+", " ", m_dis.group(1)).strip()
                     actual = {"tipo": "disposicion", "clave": nombre_seguro(nombre), "articulo": nombre.capitalize()}
-                actual.update({"pagina_inicio": numero, "pagina_fin": numero, "lineas": []})
+                actual.update({"seccion": seccion, "pagina_inicio": numero, "pagina_fin": numero, "lineas": []})
             actual["lineas"].append(linea)
             actual["pagina_fin"] = numero
     if actual["lineas"]:
@@ -172,7 +203,8 @@ def escribir(unidades, carpeta, documento, titulo, archivo_pdf):
         lista = piezas(texto)
         for i, pieza in enumerate(lista, start=1):
             sufijo = f"-p{i}" if len(lista) > 1 else ""
-            encabezado = f"[{titulo_corto} · {nombre_unidad} · {etiqueta_paginas(u)}]"
+            partes = [titulo_corto, nombre_unidad, etiqueta_paginas(u)] + ([u["seccion"]] if u.get("seccion") else [])
+            encabezado = f"[{' · '.join(partes)}]"
             ruta = carpeta / f"{clave}{sufijo}.txt"
             ruta.write_text(f"{encabezado}\n{pieza}\n", encoding="utf-8")
             metadatos = {
@@ -182,6 +214,7 @@ def escribir(unidades, carpeta, documento, titulo, archivo_pdf):
                 "tipo": u["tipo"],
                 "pagina_inicio": u["pagina_inicio"],
                 "pagina_fin": u["pagina_fin"],
+                **({"seccion": u["seccion"]} if u.get("seccion") else {}),
             }
             if u["articulo"]:
                 metadatos["articulo"] = u["articulo"]
@@ -217,7 +250,7 @@ def main(argv=None):
 
     print(f"📄 {args.pdf.name}: {len(paginas)} páginas")
     print(f"✂️  {len(articulos)} artículos, {len(unidades) - len(articulos)} otras secciones -> {escritos} archivos")
-    numeros = sorted({int(u["articulo"].split()[0]) for u in articulos})
+    numeros = sorted({int(re.match(r"\d+", u["articulo"]).group()) for u in articulos})
     if numeros:
         faltan = sorted(set(range(numeros[0], numeros[-1] + 1)) - set(numeros))
         print(f"🔢 Artículos {numeros[0]}–{numeros[-1]}" + (f"  ⚠️ faltan: {faltan}" if faltan else "  ✅ sin huecos"))

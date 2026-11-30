@@ -1,10 +1,10 @@
 import { FileSearch, Quote, ShieldCheck } from 'lucide-react'
 
 const SUGERENCIAS = [
-  '¿Cuáles son los requisitos para obtener el título?',
-  '¿Qué modalidades de titulación existen?',
-  '¿Cuál es el plazo para terminar la titulación?',
-  '¿Qué requisito de inglés necesito para graduarme?',
+  '¿Qué pasa si repruebo una materia por tercera vez?',
+  '¿Con qué porcentaje de faltas se reprueba una materia?',
+  '¿Qué necesito para matricularme en la materia integradora?',
+  '¿En cuántos días deben emitir mi título?',
 ]
 
 const PROMESAS = [

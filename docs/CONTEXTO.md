@@ -99,7 +99,7 @@ Sirve para **practicar ya**, pero no conviene como cuenta principal del proyecto
 - [ ] **Repartir los roles.** Propuesta: Diego hace la cuenta, Lambda, API e integración; Alejandra la
       ingesta, la Knowledge Base y el chunking; Isaac la evaluación, el prompt y las preguntas trampa.
       Todos: README, diapositivas y video.
-- [ ] **Confirmar el PDF vigente** del Reglamento de Grado en DSpace.
+- [x] **PDF vigente:** Reglamento de Grado REG-ACA-VRA-035, **versión 06-2025** (DSpace), 22 páginas, artículos 1–73 más el 61.1. Ya procesado.
 - [ ] **¿Un segundo reglamento?** (Becas o Régimen Académico), solo si el primero funciona completo.
 - [ ] **Día y hora de la reunión semanal** con Derek y Darwin.
 - [ ] **¿Desplegar con la consola (guía de los mentores) o con SAM?** Recomendación: la consola
@@ -110,7 +110,7 @@ Sirve para **practicar ya**, pero no conviene como cuenta principal del proyecto
 | Días | Meta | Responsable |
 |---|---|---|
 | 30 nov – 1 dic | Cuenta, MFA, usuarios IAM, presupuesto; probar Haiku 5.5 en el playground | Diego |
-| 30 nov – 2 dic | Bajar el PDF, correr `dividir_articulos.py`, revisar artículos; completar `preguntas.csv` con artículo y página reales | Alejandra + Isaac |
+| 30 nov – 2 dic | ✅ PDF procesado y `preguntas.csv` con 20 preguntas reales. Pendiente: revisar a mano 10 artículos y añadir más preguntas | Alejandra + Isaac |
 | 2 – 3 dic | Bucket S3 + Knowledge Base + prueba en la consola | Alejandra |
 | 3 – 5 dic | Lambda + API Gateway + CORS + límite de solicitudes | Diego |
 | 5 – 8 dic | Conectar el frontend, publicarlo en Amplify, PDF en `public/reglamentos` | Diego |
