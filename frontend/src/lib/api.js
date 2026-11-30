@@ -1,0 +1,38 @@
+import { respuestaDemo } from './demo.js'
+
+const API_URL = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '')
+
+/** Sin VITE_API_URL la página funciona con respuestas de ejemplo (modo demo). */
+export const modoDemo = !API_URL
+
+async function post(ruta, datos, ms = 35000) {
+  const control = new AbortController()
+  const reloj = setTimeout(() => control.abort(), ms)
+  try {
+    const r = await fetch(`${API_URL}${ruta}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(datos),
+      signal: control.signal,
+    })
+    const cuerpo = await r.json().catch(() => ({}))
+    if (!r.ok) throw new Error(cuerpo.error || `Error del servidor (${r.status})`)
+    return cuerpo
+  } catch (e) {
+    if (e.name === 'AbortError') throw new Error('La respuesta tardó demasiado. Intenta de nuevo.')
+    if (e instanceof TypeError) throw new Error('No se pudo conectar con el servidor.')
+    throw e
+  } finally {
+    clearTimeout(reloj)
+  }
+}
+
+export function preguntar(pregunta, sessionId) {
+  if (modoDemo) return respuestaDemo(pregunta, sessionId)
+  return post('/preguntar', { pregunta, sessionId })
+}
+
+export async function enviarOpinion(datos) {
+  if (modoDemo) return { ok: true, guardado: false }
+  return post('/feedback', datos, 10000)
+}

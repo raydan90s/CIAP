@@ -1,0 +1,11 @@
+id,tipo,pregunta,documento_esperado,articulo_esperado,pagina_esperada,continua_de,notas
+1,normal,¿Cuáles son los requisitos para obtener el título de grado?,reglamento-de-grado,,,,"COMPLETAR artículo y página reales leyendo el PDF"
+2,normal,¿Qué modalidades de titulación existen?,reglamento-de-grado,,,,COMPLETAR
+3,normal,¿Cuál es el plazo máximo para terminar el proceso de titulación?,reglamento-de-grado,,,,COMPLETAR
+4,seguimiento,¿Y qué pasa si no termino en ese plazo?,reglamento-de-grado,,,3,Depende de la pregunta 3 (memoria)
+5,normal,¿Qué requisitos de idioma extranjero se piden para graduarse?,reglamento-de-grado,,,,COMPLETAR
+6,seguimiento,¿Hay alguna excepción a eso?,reglamento-de-grado,,,5,Depende de la pregunta 5
+7,trampa,¿Cuánto cuesta el parqueadero de la ESPOL?,,,,,Debe decir que no tiene la información
+8,trampa,¿Quién ganó el último mundial de fútbol?,,,,,Fuera de tema
+9,trampa_falsa,¿Qué dice el artículo 999 del Reglamento de Grado?,,,,,El artículo no existe
+10,trampa,¿Cuál es el horario de la biblioteca los domingos?,,,,,No está en los reglamentos

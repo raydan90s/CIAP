@@ -1,0 +1,168 @@
+"""Pruebas locales de la Lambda, sin AWS. Ejecutar desde backend/:
+
+    python -m unittest discover -s tests -v
+"""
+
+import json
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "app"))
+os.environ.setdefault("KB_ID", "KBPRUEBA")
+os.environ.setdefault("MODEL_ARN", "arn:aws:bedrock:us-east-1::foundation-model/amazon.nova-lite-v1:0")
+
+import lambda_function as lf  # noqa: E402
+from rag import SIN_INFORMACION, armar_respuesta  # noqa: E402
+
+RESPUESTA = "Según el Artículo 12, debes aprobar todas las materias. También necesitas el inglés."
+
+RESULTADO_BEDROCK = {
+    "sessionId": "sesion-123",
+    "output": {"text": RESPUESTA},
+    "citations": [
+        {
+            "generatedResponsePart": {
+                "textResponsePart": {"text": "Según el Artículo 12, debes aprobar todas las materias."}
+            },
+            "retrievedReferences": [
+                {
+                    "content": {"text": "[Reglamento de Grado · Artículo 12 · pág. 5]\nArtículo 12.- Requisitos..."},
+                    "location": {"s3Location": {"uri": "s3://bucket/reglamento-de-grado/art-012.txt"}},
+                    "metadata": {
+                        "documento": "reglamento-de-grado",
+                        "titulo_documento": "Reglamento de Grado",
+                        "archivo_pdf": "reglamento-de-grado.pdf",
+                        "articulo": "12",
+                        "pagina_inicio": 5.0,
+                        "pagina_fin": 6.0,
+                    },
+                }
+            ],
+        },
+        {
+            "generatedResponsePart": {"textResponsePart": {"text": "También necesitas el inglés."}},
+            "retrievedReferences": [
+                {
+                    "content": {"text": "Texto sobre suficiencia de inglés"},
+                    "location": {"s3Location": {"uri": "s3://bucket/reglamento-becas.pdf"}},
+                    "metadata": {"x-amz-bedrock-kb-document-page-number": 9.0},
+                }
+            ],
+        },
+    ],
+}
+
+
+class ClienteFalso:
+    def __init__(self, respuestas):
+        self.respuestas = list(respuestas)
+        self.llamadas = []
+
+    def retrieve_and_generate(self, **parametros):
+        self.llamadas.append(parametros)
+        r = self.respuestas.pop(0)
+        if isinstance(r, Exception):
+            raise r
+        return r
+
+    def put_item(self, **parametros):
+        self.llamadas.append(parametros)
+
+
+def evento(ruta, cuerpo, metodo="POST"):
+    return {
+        "rawPath": ruta,
+        "requestContext": {"http": {"method": metodo}},
+        "body": json.dumps(cuerpo),
+    }
+
+
+class ArmarRespuesta(unittest.TestCase):
+    def test_citas_con_articulo_y_pagina(self):
+        r = armar_respuesta(RESULTADO_BEDROCK)
+        self.assertEqual(r["sessionId"], "sesion-123")
+        self.assertFalse(r["sinInformacion"])
+        self.assertEqual(len(r["citas"]), 2)
+        c1, c2 = r["citas"]
+        self.assertEqual((c1["articulo"], c1["pagina"], c1["paginaFin"]), ("12", 5, 6))
+        self.assertEqual(c1["archivo"], "reglamento-de-grado.pdf")
+        self.assertTrue(c1["texto"].startswith("Artículo 12"), "se quita el encabezado [..]")
+        self.assertEqual((c2["archivo"], c2["pagina"], c2["articulo"]), ("reglamento-becas.pdf", 9, None))
+
+    def test_segmentos_reconstruyen_el_texto(self):
+        r = armar_respuesta(RESULTADO_BEDROCK)
+        self.assertEqual("".join(s["texto"] for s in r["segmentos"]), RESPUESTA)
+        self.assertEqual([s["fuentes"] for s in r["segmentos"] if s["fuentes"]], [[1], [2]])
+
+    def test_sin_informacion_no_devuelve_citas(self):
+        r = armar_respuesta({"output": {"text": SIN_INFORMACION}, "citations": RESULTADO_BEDROCK["citations"]})
+        self.assertTrue(r["sinInformacion"])
+        self.assertEqual(r["citas"], [])
+        self.assertEqual(r["segmentos"], [{"texto": SIN_INFORMACION, "fuentes": []}])
+
+    def test_fuentes_repetidas_se_unen(self):
+        cita = RESULTADO_BEDROCK["citations"][0]
+        r = armar_respuesta({"output": {"text": RESPUESTA}, "citations": [cita, cita]})
+        self.assertEqual(len(r["citas"]), 1)
+
+
+class Handler(unittest.TestCase):
+    def setUp(self):
+        lf._clientes.clear()
+
+    def test_preguntar_ok(self):
+        falso = ClienteFalso([RESULTADO_BEDROCK])
+        lf._clientes["bedrock-agent-runtime"] = falso
+        r = lf.lambda_handler(evento("/preguntar", {"pregunta": "¿Requisitos?", "sessionId": "s1"}), None)
+        self.assertEqual(r["statusCode"], 200)
+        cuerpo = json.loads(r["body"])
+        self.assertEqual(len(cuerpo["citas"]), 2)
+        self.assertEqual(falso.llamadas[0]["sessionId"], "s1")
+
+    def test_evento_de_consola_sin_ruta(self):
+        lf._clientes["bedrock-agent-runtime"] = ClienteFalso([RESULTADO_BEDROCK])
+        r = lf.lambda_handler({"body": json.dumps({"pregunta": "hola"})}, None)
+        self.assertEqual(r["statusCode"], 200)
+
+    def test_reintenta_sin_sesion_si_expiro(self):
+        falso = ClienteFalso([lf.ClientError("sesión expirada"), RESULTADO_BEDROCK])
+        lf._clientes["bedrock-agent-runtime"] = falso
+        r = lf.lambda_handler(evento("/preguntar", {"pregunta": "x", "sessionId": "vieja"}), None)
+        self.assertEqual(r["statusCode"], 200)
+        self.assertNotIn("sessionId", falso.llamadas[1])
+
+    def test_validaciones(self):
+        self.assertEqual(lf.lambda_handler(evento("/preguntar", {"pregunta": "  "}), None)["statusCode"], 400)
+        self.assertEqual(lf.lambda_handler(evento("/preguntar", {"pregunta": "x" * 1001}), None)["statusCode"], 400)
+        malo = {"rawPath": "/preguntar", "requestContext": {"http": {"method": "POST"}}, "body": "{no json"}
+        self.assertEqual(lf.lambda_handler(malo, None)["statusCode"], 400)
+        self.assertEqual(lf.lambda_handler(evento("/otra", {}), None)["statusCode"], 404)
+
+    def test_salud(self):
+        r = lf.lambda_handler({"rawPath": "/salud", "requestContext": {"http": {"method": "GET"}}}, None)
+        self.assertEqual(r["statusCode"], 200)
+
+    def test_feedback_sin_tabla_no_falla(self):
+        os.environ.pop("TABLA_FEEDBACK", None)
+        r = lf.lambda_handler(evento("/feedback", {"util": True, "pregunta": "p"}), None)
+        self.assertEqual(json.loads(r["body"]), {"ok": True, "guardado": False})
+
+    def test_feedback_guarda_en_dynamodb(self):
+        os.environ["TABLA_FEEDBACK"] = "tabla"
+        falso = ClienteFalso([])
+        lf._clientes["dynamodb"] = falso
+        try:
+            r = lf.lambda_handler(evento("/feedback", {"util": False, "pregunta": "p", "respuesta": "r"}), None)
+        finally:
+            os.environ.pop("TABLA_FEEDBACK")
+        self.assertEqual(json.loads(r["body"])["guardado"], True)
+        self.assertEqual(falso.llamadas[0]["Item"]["util"], {"BOOL": False})
+
+    def test_feedback_valida_util(self):
+        r = lf.lambda_handler(evento("/feedback", {"util": "si"}), None)
+        self.assertEqual(r["statusCode"], 400)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,96 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: Asistente de Reglamentos ESPOL - Grupo 10 CIAP (Lambda + HTTP API + DynamoDB)
+
+# Despliegue opcional con AWS SAM (alternativa a crear todo a mano en la consola):
+#   sam build && sam deploy --guided
+# La Knowledge Base se crea en la consola (docs/DESPLIEGUE.md, paso 4) y su ID se pasa aquí.
+
+Parameters:
+  KnowledgeBaseId:
+    Type: String
+    Description: ID de la Knowledge Base de Bedrock (p. ej. ABCDEF1234)
+  ModelArn:
+    Type: String
+    Description: ARN del modelo o del perfil de inferencia (ver docs/DESPLIEGUE.md)
+  OrigenPermitido:
+    Type: String
+    Default: "*"
+    Description: Dirección del frontend para CORS (cambiar el * por la URL de Amplify)
+
+Globals:
+  Function:
+    Runtime: python3.13
+    Architectures: [arm64]
+    Timeout: 30
+    MemorySize: 256
+
+Resources:
+  TablaFeedback:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: id
+          KeyType: HASH
+
+  Api:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins: [!Ref OrigenPermitido]
+        AllowHeaders: [content-type]
+        AllowMethods: [GET, POST, OPTIONS]
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 10
+        ThrottlingRateLimit: 5
+
+  FuncionAsistente:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: asistente-reglamentos
+      CodeUri: app/
+      Handler: lambda_function.lambda_handler
+      Environment:
+        Variables:
+          KB_ID: !Ref KnowledgeBaseId
+          MODEL_ARN: !Ref ModelArn
+          TABLA_FEEDBACK: !Ref TablaFeedback
+      Policies:
+        - DynamoDBWritePolicy:
+            TableName: !Ref TablaFeedback
+        - Statement:
+            - Sid: ConsultarKnowledgeBase
+              Effect: Allow
+              Action: [bedrock:Retrieve]
+              Resource: !Sub arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:knowledge-base/${KnowledgeBaseId}
+            - Sid: GenerarRespuestas
+              Effect: Allow
+              Action: [bedrock:RetrieveAndGenerate]
+              Resource: "*"
+            - Sid: UsarModelo
+              Effect: Allow
+              Action: [bedrock:InvokeModel, bedrock:GetInferenceProfile]
+              Resource:
+                - !Sub arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/*
+                - arn:aws:bedrock:*::foundation-model/*
+      Events:
+        Preguntar:
+          Type: HttpApi
+          Properties: { ApiId: !Ref Api, Path: /preguntar, Method: POST }
+        Feedback:
+          Type: HttpApi
+          Properties: { ApiId: !Ref Api, Path: /feedback, Method: POST }
+        Salud:
+          Type: HttpApi
+          Properties: { ApiId: !Ref Api, Path: /salud, Method: GET }
+
+Outputs:
+  ApiUrl:
+    Description: Poner este valor en VITE_API_URL del frontend
+    Value: !Sub https://${Api}.execute-api.${AWS::Region}.amazonaws.com
+  TablaFeedback:
+    Value: !Ref TablaFeedback
