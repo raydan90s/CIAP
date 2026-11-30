@@ -17,3 +17,6 @@ ingesta/salida/
 # privados: chats de WhatsApp (tienen números de teléfono)
 *chat*.txt
 *chat*.md
+
+# material de referencia local (PDFs de la guía y chats de WhatsApp)
+material/

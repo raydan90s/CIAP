@@ -59,7 +59,7 @@ que cuesta unos USD 350 al mes aunque nadie lo use.
 ## 📁 Estructura
 
 ```
-asistente-reglamentos/
+CIAP/
 ├── backend/
 │   ├── app/lambda_function.py   # rutas /preguntar, /feedback, /salud
 │   ├── app/rag.py               # prompt, configuración de Bedrock, citas y segmentos
