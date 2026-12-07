@@ -14,8 +14,13 @@ Los nombres de botones están en inglés, como en la consola. **Todo en `us-east
 | Lambda | `asistente-reglamentos` (Python 3.13, arm64) · modelo Claude Haiku 4.5 |
 | API | `https://d57vsu3x40.execute-api.us-east-1.amazonaws.com` |
 | Opiniones | tabla DynamoDB `feedback-reglamentos-grupo10` |
+| Frontend (Amplify) | **https://main.d3kpb8odda6k90.amplifyapp.com** · app `chat-reglamentos-grupo10` |
+| CORS | solo la URL de Amplify y `http://localhost:5173` |
 
-Los pasos 5 y 6 de abajo los hace automáticamente `python backend/desplegar.py --kb-id 5JVKQP5UAU`.
+Los pasos 5 y 6 de abajo los hace automáticamente `python backend/desplegar.py --kb-id 5JVKQP5UAU
+--origen https://main.d3kpb8odda6k90.amplifyapp.com,http://localhost:5173`, y el paso 7 lo hace
+`python frontend/desplegar_amplify.py --api https://d57vsu3x40.execute-api.us-east-1.amazonaws.com`.
+**Ojo:** si se vuelve a correr `desplegar.py` sin `--origen`, CORS queda otra vez abierto (`*`).
 
 **Lecciones aprendidas:**
 - Si la KB se creó apuntando a **un solo archivo**, su rol solo puede leer ese archivo. Para una
@@ -133,6 +138,9 @@ curl -X POST "https://XXXX.execute-api.us-east-1.amazonaws.com/preguntar" \
 ```
 
 ## Paso 7: Frontend en Amplify
+
+Automático: `python frontend/desplegar_amplify.py --api <URL de la API>` (compila, sube y publica).
+A mano:
 
 ```powershell
 cd frontend

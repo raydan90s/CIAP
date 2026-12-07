@@ -1,0 +1,23 @@
+# Compilación de AWS Amplify (despliegue automático en cada push a main).
+# La variable VITE_API_URL se configura en Amplify → Hosting → Environment variables.
+version: 1
+applications:
+  - appRoot: frontend
+    frontend:
+      phases:
+        preBuild:
+          commands:
+            - npm ci --no-audit --no-fund
+        build:
+          commands:
+            # Sin la URL de la API el sitio quedaría en modo demo: mejor fallar.
+            - if [ -z "$VITE_API_URL" ]; then echo "Falta VITE_API_URL en Amplify"; exit 1; fi
+            - npm test
+            - npm run build
+      artifacts:
+        baseDirectory: dist
+        files:
+          - '**/*'
+      cache:
+        paths:
+          - node_modules/**/*

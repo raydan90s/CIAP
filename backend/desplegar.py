@@ -131,7 +131,8 @@ def asegurar_lambda(lam, arn_rol, variables, rol_nuevo):
 
 
 def asegurar_api(apigw, lam, cuenta, arn_lambda, origen):
-    cors = {"AllowOrigins": [origen], "AllowHeaders": ["content-type"], "AllowMethods": ["GET", "POST", "OPTIONS"], "MaxAge": 300}
+    origenes = [o.strip().rstrip("/") for o in origen.split(",") if o.strip()]
+    cors = {"AllowOrigins": origenes, "AllowHeaders": ["content-type"], "AllowMethods": ["GET", "POST", "OPTIONS"], "MaxAge": 300}
     existentes = [a for a in apigw.get_apis()["Items"] if a["Name"] == API]
     if existentes:
         api_id = existentes[0]["ApiId"]
@@ -187,7 +188,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--kb-id", required=True, help="ID de la Knowledge Base")
     p.add_argument("--modelo", choices=MODELOS, default="haiku-4-5")
-    p.add_argument("--origen", default="*", help="URL del frontend para CORS (p. ej. la de Amplify)")
+    p.add_argument("--origen", default="*", help="URL(s) del frontend para CORS, separadas por coma (p. ej. Amplify,http://localhost:5173)")
     p.add_argument("--sin-prueba", action="store_true")
     args = p.parse_args()
 

@@ -6,6 +6,8 @@ Un chatbot que responde preguntas sobre los reglamentos de la ESPOL **usando sol
 Cada respuesta cita **documento, artículo y página**. Si algo no está en los reglamentos, lo dice
 y **no inventa**.
 
+🌐 **Pruébalo en vivo:** https://main.d3kpb8odda6k90.amplifyapp.com
+
 ![Vista de escritorio](docs/capturas/escritorio.png)
 
 | Respuesta con citas | Pregunta trampa | Móvil (modo oscuro) |
@@ -129,6 +131,7 @@ python ingesta/dividir_articulos.py reglamentos/reglamento-de-grado.pdf --titulo
 pip install boto3 "botocore[crt]"
 aws login --region us-east-1                      # con tu usuario IAM, nunca root
 python backend/desplegar.py --kb-id 5JVKQP5UAU    # crea o actualiza Lambda, API, DynamoDB y el rol
+python frontend/desplegar_amplify.py --api https://d57vsu3x40.execute-api.us-east-1.amazonaws.com  # publica el frontend
 ```
 
 ### Evaluar el chatbot desplegado
