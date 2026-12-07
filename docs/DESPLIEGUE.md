@@ -14,12 +14,12 @@ Los nombres de botones están en inglés, como en la consola. **Todo en `us-east
 | Lambda | `asistente-reglamentos` (Python 3.13, arm64) · modelo Claude Haiku 4.5 |
 | API | `https://d57vsu3x40.execute-api.us-east-1.amazonaws.com` |
 | Opiniones | tabla DynamoDB `feedback-reglamentos-grupo10` |
-| Frontend (Amplify) | **https://main.d3kpb8odda6k90.amplifyapp.com** · app `chat-reglamentos-grupo10` |
+| Frontend (Amplify) | **https://chat-reglamentos-grupo10-git.amplify.app** · app `chat-reglamentos-grupo10-git` en **us-east-2 (Ohio)**, conectada a GitHub: cada push a `main` se publica solo |
 | CORS | solo la URL de Amplify y `http://localhost:5173` |
 
 Los pasos 5 y 6 de abajo los hace automáticamente `python backend/desplegar.py --kb-id 5JVKQP5UAU
---origen https://main.d3kpb8odda6k90.amplifyapp.com,http://localhost:5173`, y el paso 7 lo hace
-`python frontend/desplegar_amplify.py --api https://d57vsu3x40.execute-api.us-east-1.amazonaws.com`.
+--origen https://chat-reglamentos-grupo10-git.amplify.app,http://localhost:5173`, y el paso 7 es automático
+(push a `main`). Plan B sin GitHub: `python frontend/desplegar_amplify.py --api https://d57vsu3x40.execute-api.us-east-1.amazonaws.com`.
 **Ojo:** si se vuelve a correr `desplegar.py` sin `--origen`, CORS queda otra vez abierto (`*`).
 
 **Lecciones aprendidas:**
@@ -139,8 +139,11 @@ curl -X POST "https://XXXX.execute-api.us-east-1.amazonaws.com/preguntar" \
 
 ## Paso 7: Frontend en Amplify
 
-Automático: `python frontend/desplegar_amplify.py --api <URL de la API>` (compila, sube y publica).
-A mano:
+**Lo que usamos:** Amplify conectado a GitHub. *Create new app → GitHub* → repo `CIAP`, rama `main`,
+*Root directory* `frontend`, variable de entorno `VITE_API_URL=<URL de la API>` (sin espacios). La
+compilación sigue [`amplify.yml`](../amplify.yml): corre los tests y falla si falta `VITE_API_URL`.
+
+Plan B sin GitHub: `python frontend/desplegar_amplify.py --api <URL de la API>`. A mano:
 
 ```powershell
 cd frontend
@@ -172,7 +175,7 @@ publique solo.
 
 Primero grabar el video y guardar las capturas. Después, borrar en este orden:
 
-1. Amplify (la app).
+1. Amplify (la app `chat-reglamentos-grupo10-git`, ¡está en **us-east-2 Ohio**!).
 2. API Gateway.
 3. Lambda y su *log group* en CloudWatch.
 4. La tabla de DynamoDB (o, si se usó SAM, `sam delete`).
