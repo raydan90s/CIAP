@@ -36,8 +36,25 @@ La guía de los mentores nos da una base sólida. Encima de ella añadimos:
 7. **Modo demo.** El frontend funciona sin AWS, así que podemos trabajar la interfaz desde el día 1.
 8. **Infraestructura como código** (opcional). `backend/template.yaml` (AWS SAM) despliega la Lambda,
    la API, DynamoDB y los permisos con un solo comando.
-9. **Pruebas.** 12 pruebas del backend, 3 de la ingesta, 2 de la evaluación y 4 del frontend. Ninguna
+9. **Pruebas.** 17 pruebas del backend, 7 de la ingesta, 2 de la evaluación y 4 del frontend. Ninguna
    necesita AWS.
+
+## 📊 Resultados (6 de diciembre de 2026)
+
+Evaluación automática contra la API desplegada (`evaluacion/evaluar.py`):
+
+| Modelo | Aprobadas | Alucinaciones en trampas | Tiempo mediano |
+|---|---|---|---|
+| **Claude Haiku 4.5** (en producción) | **20/20** | **0/6** | 1,7 s |
+| Amazon Nova Lite (plan B) | 20/20 | 0/6 | 1,2 s |
+
+- 11 preguntas normales, 3 de seguimiento (memoria), 4 trampa y 2 con datos falsos.
+- Cada respuesta normal citó el **artículo y la página correctos**.
+- Elegimos Haiku 4.5 porque redacta mejor: le habla al estudiante, combina artículos relacionados y,
+  ante una premisa falsa, explica qué dice realmente el reglamento.
+- Haiku 5.5 todavía no está habilitado para nuestra cuenta de AWS; se cambia con `--modelo haiku-5-5`.
+
+Detalle: [`evaluacion/resultados/`](evaluacion/resultados/).
 
 ## 🏗️ Arquitectura
 
@@ -64,7 +81,8 @@ CIAP/
 │   ├── app/lambda_function.py   # rutas /preguntar, /feedback, /salud
 │   ├── app/rag.py               # prompt, configuración de Bedrock, citas y segmentos
 │   ├── tests/                   # python -m unittest (sin AWS)
-│   └── template.yaml            # despliegue opcional con AWS SAM
+│   ├── desplegar.py             # despliega/actualiza todo con boto3 (el que usamos)
+│   └── template.yaml            # alternativa con AWS SAM
 ├── ingesta/
 │   └── dividir_articulos.py     # PDF -> un .txt por artículo + .metadata.json
 ├── evaluacion/
@@ -103,6 +121,14 @@ cd frontend && npm test
 ```bash
 python ingesta/dividir_articulos.py reglamentos/reglamento-de-grado.pdf --titulo "Reglamento de Grado de la ESPOL"
 # -> ingesta/salida/reglamento-de-grado/ (subir esa carpeta a S3 y pulsar Sync)
+```
+
+### Desplegar o actualizar el backend
+
+```bash
+pip install boto3 "botocore[crt]"
+aws login --region us-east-1                      # con tu usuario IAM, nunca root
+python backend/desplegar.py --kb-id 5JVKQP5UAU    # crea o actualiza Lambda, API, DynamoDB y el rol
 ```
 
 ### Evaluar el chatbot desplegado

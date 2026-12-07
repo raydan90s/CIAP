@@ -18,9 +18,12 @@ import time
 import uuid
 
 from rag import (
+    NUMERO_DE_RESULTADOS,
     SIN_INFORMACION,
     armar_respuesta,
+    completar_citas,
     configuracion_rag,
+    necesita_citas_de_respaldo,
 )
 
 try:  # boto3/botocore vienen incluidos en el runtime de Lambda.
@@ -103,12 +106,25 @@ def preguntar(datos):
             return responder(502, {"error": "No se pudo procesar la pregunta. Intenta de nuevo."})
 
     cuerpo = armar_respuesta(resultado)
+    respaldo = False
+    if necesita_citas_de_respaldo(cuerpo):
+        try:
+            busqueda = bedrock.retrieve(
+                knowledgeBaseId=os.environ["KB_ID"],
+                retrievalQuery={"text": pregunta},
+                retrievalConfiguration={"vectorSearchConfiguration": {"numberOfResults": NUMERO_DE_RESULTADOS}},
+            )
+            cuerpo = completar_citas(cuerpo, busqueda.get("retrievalResults") or [])
+            respaldo = bool(cuerpo["citas"])
+        except ClientError as error:
+            log("error_respaldo_citas", detalle=str(error))
     log(
         "pregunta",
         pregunta=pregunta[:200],
         ms=int((time.time() - inicio) * 1000),
         citas=len(cuerpo["citas"]),
         sinInformacion=cuerpo["sinInformacion"],
+        citasDeRespaldo=respaldo,
     )
     return responder(200, cuerpo)
 

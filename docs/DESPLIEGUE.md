@@ -3,6 +3,31 @@
 Versión resumida y adaptada a este repo de la *Guía paso a paso del Proyecto 10*.
 Los nombres de botones están en inglés, como en la consola. **Todo en `us-east-1`.**
 
+## ✅ Estado actual (6 de diciembre de 2026)
+
+| Recurso | Valor |
+|---|---|
+| Cuenta | `205639150891` (región `us-east-1`) |
+| Knowledge Base | `kb-reglamentos-grupo10` · ID `5JVKQP5UAU` · S3 Vectors + Titan V2 |
+| Fuente de datos usada | `articulos-reglamento-grado` (`6QJS4GTWSY`): 78 artículos, trozos de 500 tokens |
+| Bucket | `grupo10-reglamentos-pdf-isaac`, carpeta `reglamento-de-grado/` |
+| Lambda | `asistente-reglamentos` (Python 3.13, arm64) · modelo Claude Haiku 4.5 |
+| API | `https://d57vsu3x40.execute-api.us-east-1.amazonaws.com` |
+| Opiniones | tabla DynamoDB `feedback-reglamentos-grupo10` |
+
+Los pasos 5 y 6 de abajo los hace automáticamente `python backend/desplegar.py --kb-id 5JVKQP5UAU`.
+
+**Lecciones aprendidas:**
+- Si la KB se creó apuntando a **un solo archivo**, su rol solo puede leer ese archivo. Para una
+  carpeta nueva hay que ampliar la política `AmazonBedrockS3PolicyForKnowledgeBase_*` del rol de
+  la KB (si no, la sincronización da 403 en cada archivo).
+- Los modelos de Anthropic piden el formulario de uso una vez por cuenta. Claude Haiku 5.5 aparece
+  en el catálogo, pero responde "not available for this account"; usamos Haiku 4.5.
+- Nova Lite a veces copia el encabezado `[Reglamento · Artículo N · pág. X]` en vez de citar. La
+  Lambda lo quita y, si faltan citas, las completa con una búsqueda (`retrieve`), solo con los
+  artículos que la respuesta menciona.
+- Para usar `aws login` desde Python hace falta `pip install "botocore[crt]"`.
+
 ## Paso 1: Cuenta y seguridad (Diego)
 
 1. Crear la cuenta en aws.amazon.com con el **Free account plan**. Usar un correo y una tarjeta que

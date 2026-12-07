@@ -3,6 +3,13 @@
 Sin dependencias de AWS: todo aquí se puede probar localmente.
 """
 
+import re
+
+# "[Reglamento de Grado · Artículo 36 · pág. 10 · Sección]": encabezado que la
+# ingesta pone en cada fragmento. Algunos modelos lo copian en la respuesta.
+ENCABEZADO = re.compile(r"\s*\[[^\[\]]*·\s*(?:Art[íi]culo|Disposici[óo]n)[^\[\]]*\]")
+ARTICULO_MENCIONADO = re.compile(r"Art[íi]culo\s+(\d+(?:\.\d+)?)", re.IGNORECASE)
+
 SIN_INFORMACION = "No tengo esa información en los reglamentos disponibles."
 
 PROMPT = """Eres el asistente de reglamentos de la ESPOL. Respondes preguntas de estudiantes.
@@ -15,6 +22,7 @@ Reglas obligatorias:
 4. Cada fragmento empieza con una línea entre corchetes que indica el documento y el
    artículo, por ejemplo [Reglamento de Grado · Artículo 12 · pág. 5]. Cuando uses un
    fragmento, menciona su artículo en la respuesta (por ejemplo: "Según el Artículo 12...").
+   NUNCA copies esa línea entre corchetes en tu respuesta: las citas se agregan solas.
 5. Si la pregunta es ambigua, responde lo que dicen los reglamentos y aclara qué falta.
 6. Responde en español, de forma clara y breve. Usa viñetas cuando enumeres requisitos.
 
@@ -62,12 +70,9 @@ def a_entero(valor):
 
 
 def limpiar_texto(texto):
-    """Quita la línea de encabezado [Documento · Artículo N · pág. X] del fragmento."""
-    texto = (texto or "").strip()
-    primera, _, resto = texto.partition("\n")
-    if primera.startswith("[") and primera.endswith("]"):
-        return resto.strip()
-    return texto
+    """Quita el encabezado [Documento · Artículo N · pág. X] del inicio del fragmento.
+    Bedrock a veces une el encabezado y el texto en una sola línea al cortar."""
+    return re.sub(r"^\s*\[[^\[\]\n]*\]\s*", "", texto or "").strip()
 
 
 def fuente_desde_referencia(ref):
@@ -144,10 +149,43 @@ def armar_respuesta(resultado):
     sin_informacion = SIN_INFORMACION.lower().rstrip(".") in texto.lower()
     if sin_informacion:
         citas, segmentos = [], [{"texto": texto, "fuentes": []}]
+    segmentos = [{**s, "texto": quitar_encabezados(s["texto"])} for s in segmentos]
     return {
-        "respuesta": texto,
+        "respuesta": quitar_encabezados(texto),
         "sinInformacion": sin_informacion,
-        "segmentos": segmentos,
+        "segmentos": [s for s in segmentos if s["texto"]],
         "citas": citas,
         "sessionId": resultado.get("sessionId"),
     }
+
+
+def quitar_encabezados(texto):
+    """Quita los [Documento · Artículo N · pág. X] que el modelo haya copiado."""
+    return ENCABEZADO.sub("", texto or "")
+
+
+def necesita_citas_de_respaldo(respuesta):
+    """La respuesta afirma algo y nombra artículos, pero Bedrock no devolvió citas."""
+    return (
+        not respuesta["sinInformacion"]
+        and not respuesta["citas"]
+        and bool(ARTICULO_MENCIONADO.search(respuesta["respuesta"]))
+    )
+
+
+def completar_citas(respuesta, resultados_busqueda):
+    """Red de seguridad: arma las citas con los fragmentos de una búsqueda (retrieve)
+    cuyo artículo aparece mencionado en la respuesta. Nunca agrega un artículo que
+    la respuesta no nombra, para no inventar respaldo."""
+    mencionados = {m.group(1) for m in ARTICULO_MENCIONADO.finditer(respuesta["respuesta"])}
+    citas, vistos = [], set()
+    for ref in resultados_busqueda:
+        fuente = fuente_desde_referencia(ref)
+        clave = (fuente["archivo"], fuente["articulo"])
+        if fuente["articulo"] in mencionados and clave not in vistos:
+            vistos.add(clave)
+            citas.append({"id": len(citas) + 1, **fuente})
+    if not citas:
+        return respuesta
+    ids = [c["id"] for c in citas]
+    return {**respuesta, "citas": citas, "segmentos": [{"texto": respuesta["respuesta"], "fuentes": ids}]}

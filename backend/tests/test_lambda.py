@@ -107,6 +107,61 @@ class ArmarRespuesta(unittest.TestCase):
         self.assertEqual(len(r["citas"]), 1)
 
 
+REF_ART_36 = {
+    "content": {"text": "[Reglamento de Grado · Artículo 36 · pág. 10]\nArtículo 36.- Suficiencia en inglés..."},
+    "location": {"s3Location": {"uri": "s3://bucket/reglamento-de-grado/art-036.txt"}},
+    "metadata": {"documento": "reglamento-de-grado", "titulo_documento": "Reglamento de Grado",
+                 "archivo_pdf": "reglamento-de-grado.pdf", "articulo": "36", "pagina_inicio": 10, "pagina_fin": 10},
+}
+REF_ART_37 = {**REF_ART_36, "metadata": {**REF_ART_36["metadata"], "articulo": "37"}}
+SIN_CITAS = {
+    "sessionId": "s",
+    "output": {"text": "Sí, puedes homologarlo. [Reglamento de Grado · Artículo 36 · pág. 10]. Según el Artículo 36, la ESPOL podrá..."},
+    "citations": [],
+}
+
+
+class CitasDeRespaldo(unittest.TestCase):
+    """Nova Lite a veces copia el encabezado del fragmento en lugar de citar."""
+
+    def test_limpia_encabezado_en_la_misma_linea(self):
+        from rag import limpiar_texto
+        unido = "[Reglamento de Grado · Artículo 29 · pág. 9 · Matrícula] Artículo 29.- Pérdida de carrera."
+        self.assertEqual(limpiar_texto(unido), "Artículo 29.- Pérdida de carrera.")
+        self.assertEqual(limpiar_texto("[Reglamento · Artículo 1 · pág. 1]\nTexto"), "Texto")
+        self.assertEqual(limpiar_texto("Texto sin encabezado [nota]"), "Texto sin encabezado [nota]")
+
+    def test_quita_encabezados_copiados(self):
+        r = armar_respuesta(SIN_CITAS)
+        self.assertNotIn("[Reglamento", r["respuesta"])
+        self.assertIn("Según el Artículo 36", r["respuesta"])
+
+    def test_completa_solo_con_articulos_mencionados(self):
+        from rag import completar_citas, necesita_citas_de_respaldo
+        r = armar_respuesta(SIN_CITAS)
+        self.assertTrue(necesita_citas_de_respaldo(r))
+        r = completar_citas(r, [REF_ART_37, REF_ART_36, REF_ART_36])
+        self.assertEqual([(c["id"], c["articulo"], c["pagina"]) for c in r["citas"]], [(1, "36", 10)])
+        self.assertEqual(r["segmentos"], [{"texto": r["respuesta"], "fuentes": [1]}])
+
+    def test_sin_articulo_mencionado_no_inventa_respaldo(self):
+        from rag import completar_citas, necesita_citas_de_respaldo
+        r = armar_respuesta({"output": {"text": "Sí, se puede."}, "citations": []})
+        self.assertFalse(necesita_citas_de_respaldo(r))
+        self.assertEqual(completar_citas(r, [REF_ART_36])["citas"], [])
+
+    def test_handler_usa_retrieve_como_respaldo(self):
+        class Falso(ClienteFalso):
+            def retrieve(self, **p):
+                self.llamadas.append(("retrieve", p))
+                return {"retrievalResults": [REF_ART_36]}
+        falso = Falso([SIN_CITAS])
+        lf._clientes["bedrock-agent-runtime"] = falso
+        r = json.loads(lf.lambda_handler(evento("/preguntar", {"pregunta": "¿inglés?"}), None)["body"])
+        self.assertEqual(r["citas"][0]["articulo"], "36")
+        self.assertEqual(falso.llamadas[-1][1]["retrievalQuery"], {"text": "¿inglés?"})
+
+
 class Handler(unittest.TestCase):
     def setUp(self):
         lf._clientes.clear()
@@ -126,7 +181,11 @@ class Handler(unittest.TestCase):
         self.assertEqual(r["statusCode"], 200)
 
     def test_reintenta_sin_sesion_si_expiro(self):
-        falso = ClienteFalso([lf.ClientError("sesión expirada"), RESULTADO_BEDROCK])
+        try:  # botocore real (si está instalado) o la clase de respaldo de lambda_function
+            error = lf.ClientError({"Error": {"Code": "ValidationException", "Message": "sesión expirada"}}, "RetrieveAndGenerate")
+        except TypeError:
+            error = lf.ClientError("sesión expirada")
+        falso = ClienteFalso([error, RESULTADO_BEDROCK])
         lf._clientes["bedrock-agent-runtime"] = falso
         r = lf.lambda_handler(evento("/preguntar", {"pregunta": "x", "sessionId": "vieja"}), None)
         self.assertEqual(r["statusCode"], 200)
