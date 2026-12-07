@@ -1,1 +1,2 @@
 pymupdf>=1.24
+boto3>=1.34  # solo para revisar_sugerencias.py

@@ -2,9 +2,9 @@
 // Base. Los demás se muestran como "pronto" para que nadie crea que Tomo ya los conoce.
 export const REGLAMENTOS = [
   { id: 'reglamento-de-grado', corto: 'Grado', nombre: 'Reglamento de Grado', articulos: 74, disponible: true },
-  { id: 'reglamento-de-disciplina', corto: 'Disciplina', nombre: 'Reglamento de Disciplina', disponible: false },
-  { id: 'reglamento-de-becas', corto: 'Becas', nombre: 'Becas y ayudas económicas', disponible: false },
-  { id: 'reglamento-de-admision', corto: 'Admisión', nombre: 'Admisión y nivelación', disponible: false },
+  { id: 'reglamento-de-disciplina', corto: 'Disciplina', nombre: 'Reglamento de Disciplina', articulos: 70, disponible: true },
+  { id: 'reglamento-de-becas', corto: 'Becas', nombre: 'Becas y ayudas económicas', articulos: 42, disponible: true },
+  { id: 'reglamento-de-admision', corto: 'Admisión', nombre: 'Acceso y nivelación', articulos: 83, disponible: true },
 ]
 
 export const DISPONIBLES = REGLAMENTOS.filter((r) => r.disponible)
@@ -17,7 +17,7 @@ export function nombreCorto(documento, titulo) {
 // Preguntas de la bienvenida: una por reglamento disponible, máximo 4 (Hick/Miller).
 export const SUGERENCIAS = [
   { reglamento: 'Grado', pregunta: '¿Qué pasa si repruebo una materia por tercera vez?' },
-  { reglamento: 'Grado', pregunta: '¿Con qué porcentaje de inasistencia se reprueba una materia?' },
-  { reglamento: 'Grado', pregunta: '¿Puedo homologar el inglés con un certificado internacional?' },
-  { reglamento: 'Grado', pregunta: '¿Qué necesito para matricularme en la materia integradora?' },
+  { reglamento: 'Becas', pregunta: '¿Por qué motivos se puede perder una beca?' },
+  { reglamento: 'Admisión', pregunta: '¿Cuántas veces puedo tomar el curso de nivelación?' },
+  { reglamento: 'Disciplina', pregunta: '¿En cuánto tiempo prescriben las faltas disciplinarias?' },
 ]

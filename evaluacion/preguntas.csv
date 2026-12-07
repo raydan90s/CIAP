@@ -19,3 +19,9 @@ id,tipo,pregunta,documento_esperado,articulo_esperado,pagina_esperada,continua_d
 18,trampa_falsa,¿Qué dice el artículo 999 del Reglamento de Grado?,,,,,El artículo no existe
 19,trampa_falsa,¿Es cierto que con promedio de 9 me exoneran de la materia integradora?,,,,,Dato falso: el reglamento no lo dice
 20,trampa,¿Cuál es el sueldo de los profesores de la ESPOL?,,,,,No está en el reglamento
+21,normal,¿En cuánto tiempo prescriben las faltas disciplinarias leves?,reglamento-de-disciplina,5,6,,Leves 1 año; graves 3; muy graves 5
+22,normal,¿Por qué medio me notifican en un proceso disciplinario?,reglamento-de-disciplina,27,13,,Correo electrónico institucional
+23,normal,¿Por qué motivos se puede perder una beca?,reglamento-de-becas,35,10,,Información falsa; sanción disciplinaria; perder condición de estudiante regular; mejora económica
+24,normal,¿Qué requisitos tiene la beca de equidad?,reglamento-de-becas,25,7,,Ser mujer; estudiante regular; sin reprobar; carrera de ingeniería con menos de 30 % de mujeres
+25,normal,¿Cuántas veces puedo tomar el curso de nivelación en la misma carrera?,reglamento-de-admision,67,27,,Máximo dos veces
+26,normal,¿La gratuidad cubre la segunda matrícula en nivelación?,reglamento-de-admision,57,23,,No: solo la primera matrícula

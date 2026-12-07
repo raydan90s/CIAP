@@ -31,6 +31,8 @@ REGION = "us-east-1"
 NOMBRE = "asistente-reglamentos"
 ROL = f"{NOMBRE}-lambda"
 TABLA = "feedback-reglamentos-grupo10"
+TABLA_SUGERENCIAS = "sugerencias-reglamentos-grupo10"
+BUCKET = "grupo10-reglamentos-pdf-isaac"  # mismo bucket de la KB; las sugerencias van a pendientes/
 API = "api-reglamentos-grupo10"
 ETIQUETAS = {"proyecto": "ciap-grupo10"}
 CODIGO = Path(__file__).parent / "app"
@@ -54,7 +56,7 @@ def zip_del_codigo():
     return buffer.getvalue()
 
 
-def asegurar_rol(iam, cuenta, kb_id, arn_tabla):
+def asegurar_rol(iam, cuenta, kb_id, arn_tabla, arn_sugerencias):
     confianza = {
         "Version": "2012-10-17",
         "Statement": [{"Effect": "Allow", "Principal": {"Service": "lambda.amazonaws.com"}, "Action": "sts:AssumeRole"}],
@@ -68,6 +70,10 @@ def asegurar_rol(iam, cuenta, kb_id, arn_tabla):
             {"Sid": "UsarModelo", "Effect": "Allow", "Action": ["bedrock:InvokeModel", "bedrock:GetInferenceProfile"],
              "Resource": [f"arn:aws:bedrock:{REGION}:{cuenta}:inference-profile/*", "arn:aws:bedrock:*::foundation-model/*"]},
             {"Sid": "GuardarOpiniones", "Effect": "Allow", "Action": ["dynamodb:PutItem"], "Resource": arn_tabla},
+            {"Sid": "GuardarSugerencias", "Effect": "Allow", "Action": ["dynamodb:PutItem"], "Resource": arn_sugerencias},
+            # Solo puede ESCRIBIR en pendientes/: nunca toca las carpetas que lee la KB.
+            {"Sid": "SubirPdfSugerido", "Effect": "Allow", "Action": ["s3:PutObject"],
+             "Resource": f"arn:aws:s3:::{BUCKET}/pendientes/*"},
         ],
     }
     try:
@@ -86,19 +92,19 @@ def asegurar_rol(iam, cuenta, kb_id, arn_tabla):
     return arn, nuevo
 
 
-def asegurar_tabla(ddb):
+def asegurar_tabla(ddb, nombre=TABLA):
     try:
-        arn = ddb.describe_table(TableName=TABLA)["Table"]["TableArn"]
-        print(f"  tabla existente: {TABLA}")
+        arn = ddb.describe_table(TableName=nombre)["Table"]["TableArn"]
+        print(f"  tabla existente: {nombre}")
     except ddb.exceptions.ResourceNotFoundException:
         arn = ddb.create_table(
-            TableName=TABLA, BillingMode="PAY_PER_REQUEST",
+            TableName=nombre, BillingMode="PAY_PER_REQUEST",
             AttributeDefinitions=[{"AttributeName": "id", "AttributeType": "S"}],
             KeySchema=[{"AttributeName": "id", "KeyType": "HASH"}],
             Tags=[{"Key": k, "Value": v} for k, v in ETIQUETAS.items()],
         )["TableDescription"]["TableArn"]
-        ddb.get_waiter("table_exists").wait(TableName=TABLA)
-        print(f"  tabla creada: {TABLA}")
+        ddb.get_waiter("table_exists").wait(TableName=nombre)
+        print(f"  tabla creada: {nombre}")
     return arn
 
 
@@ -152,7 +158,7 @@ def asegurar_api(apigw, lam, cuenta, arn_lambda, origen):
         )["IntegrationId"]
 
     rutas = {r["RouteKey"] for r in apigw.get_routes(ApiId=api_id)["Items"]}
-    for ruta in ["POST /preguntar", "POST /feedback", "GET /salud"]:
+    for ruta in ["POST /preguntar", "POST /feedback", "POST /sugerir", "GET /salud"]:
         if ruta not in rutas:
             apigw.create_route(ApiId=api_id, RouteKey=ruta, Target=f"integrations/{integracion}")
 
@@ -199,15 +205,17 @@ def main():
     cuenta = identidad["Account"]
     print(f"Cuenta {cuenta} como {identidad['Arn'].split('/')[-1]} · región {REGION}")
 
-    paso("Tabla DynamoDB para las opiniones")
-    arn_tabla = asegurar_tabla(sesion.client("dynamodb"))
+    paso("Tablas DynamoDB (opiniones y sugerencias de documentos)")
+    ddb = sesion.client("dynamodb")
+    arn_tabla = asegurar_tabla(ddb)
+    arn_sugerencias = asegurar_tabla(ddb, TABLA_SUGERENCIAS)
 
     paso("Rol IAM de la Lambda")
-    arn_rol, rol_nuevo = asegurar_rol(sesion.client("iam"), cuenta, args.kb_id, arn_tabla)
+    arn_rol, rol_nuevo = asegurar_rol(sesion.client("iam"), cuenta, args.kb_id, arn_tabla, arn_sugerencias)
 
     paso(f"Función Lambda (modelo: {args.modelo})")
     variables = {"KB_ID": args.kb_id, "MODEL_ARN": MODELOS[args.modelo].format(region=REGION, cuenta=cuenta),
-                 "TABLA_FEEDBACK": TABLA}
+                 "TABLA_FEEDBACK": TABLA, "TABLA_SUGERENCIAS": TABLA_SUGERENCIAS, "BUCKET_SUGERENCIAS": BUCKET}
     lam = sesion.client("lambda")
     arn_lambda = asegurar_lambda(lam, arn_rol, variables, rol_nuevo)
 

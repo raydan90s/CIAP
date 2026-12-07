@@ -7,17 +7,21 @@ import { AnimatePresence, motion } from 'framer-motion'
  */
 export default function Modal({ abierto, onCerrar, etiqueta, className = '', children }) {
   const caja = useRef(null)
+  // onCerrar en una ref: si el padre pasa una función nueva en cada render, el efecto no se
+  // repite (si se repitiera, el foco saltaría al primer control mientras escribes).
+  const cerrarRef = useRef(onCerrar)
+  cerrarRef.current = onCerrar
   useEffect(() => {
     if (!abierto) return
     const anterior = document.activeElement
-    const tecla = (e) => e.key === 'Escape' && onCerrar()
+    const tecla = (e) => e.key === 'Escape' && cerrarRef.current()
     window.addEventListener('keydown', tecla)
     requestAnimationFrame(() => caja.current?.querySelector('button, input, select, textarea')?.focus())
     return () => {
       window.removeEventListener('keydown', tecla)
       anterior?.focus?.()
     }
-  }, [abierto, onCerrar])
+  }, [abierto])
 
   return (
     <AnimatePresence>

@@ -5,6 +5,8 @@ Rutas (API Gateway HTTP API, payload 2.0):
                    -> {"respuesta", "sinInformacion", "segmentos", "citas", "sessionId"}
   POST /feedback   {"pregunta", "respuesta", "util": bool, "sessionId"?, "comentario"?}
                    -> {"ok": true, "guardado": bool}
+  POST /sugerir    {"nombre", "enlace"?, "comentario"?, "pdf"? (base64), "nombreArchivo"?}
+                   -> {"ok": true, "id"}   (queda "pendiente" hasta que el equipo la revise)
   GET  /salud      -> {"ok": true}
 
 Si el evento no trae ruta (por ejemplo, el evento de prueba de la consola
@@ -12,8 +14,10 @@ de Lambda con solo "body"), se trata como POST /preguntar.
 """
 
 import base64
+import binascii
 import json
 import os
+import re
 import time
 import uuid
 
@@ -141,6 +145,69 @@ def preguntar(datos):
     return responder(200, cuerpo)
 
 
+# ------------------------------------------------------------------ /sugerir
+# Cualquiera puede sugerir un documento, pero NUNCA entra directo a la Knowledge Base:
+# el PDF queda en s3://<bucket>/pendientes/ (fuera de los prefijos que la KB lee) y un
+# registro "pendiente" en DynamoDB. El equipo lo aprueba con ingesta/revisar_sugerencias.py.
+
+MAX_PDF = 4 * 1024 * 1024  # el cuerpo de una Lambda síncrona no puede pasar de 6 MB (base64 incluido)
+URL_VALIDA = re.compile(r"^https?://[^\s]{4,}$", re.I)
+
+
+def sugerir(datos):
+    nombre = str(datos.get("nombre", "")).strip()[:120]
+    enlace = str(datos.get("enlace") or "").strip()[:500]
+    comentario = str(datos.get("comentario") or "").strip()[:500]
+    pdf_b64 = datos.get("pdf")
+    if not nombre:
+        return responder(400, {"error": "Falta el nombre del documento."})
+    if enlace and not URL_VALIDA.match(enlace):
+        return responder(400, {"error": "El enlace debe empezar con http:// o https://."})
+    if not enlace and not pdf_b64:
+        return responder(400, {"error": "Adjunta el PDF o pega un enlace al documento."})
+
+    pdf = None
+    if pdf_b64:
+        try:
+            pdf = base64.b64decode(str(pdf_b64), validate=True)
+        except (binascii.Error, ValueError):
+            return responder(400, {"error": "El archivo no se pudo leer."})
+        if len(pdf) > MAX_PDF:
+            return responder(413, {"error": "El PDF supera los 4 MB."})
+        if not pdf.startswith(b"%PDF"):
+            return responder(400, {"error": "El archivo no es un PDF."})
+
+    tabla, bucket = os.environ.get("TABLA_SUGERENCIAS"), os.environ.get("BUCKET_SUGERENCIAS")
+    if not tabla or (pdf and not bucket):
+        return responder(503, {"error": "Las sugerencias no están habilitadas en este momento."})
+
+    id_ = str(uuid.uuid4())
+    fecha = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    item = {
+        "id": {"S": id_},
+        "fecha": {"S": fecha},
+        "estado": {"S": "pendiente"},
+        "nombre": {"S": nombre},
+    }
+    if enlace:
+        item["enlace"] = {"S": enlace}
+    if comentario:
+        item["comentario"] = {"S": comentario}
+    try:
+        if pdf:
+            clave = f"pendientes/{fecha[:10]}-{id_}.pdf"
+            cliente("s3").put_object(Bucket=bucket, Key=clave, Body=pdf, ContentType="application/pdf")
+            item["archivo"] = {"S": clave}
+            item["nombreArchivo"] = {"S": str(datos.get("nombreArchivo") or "documento.pdf")[:120]}
+            item["bytes"] = {"N": str(len(pdf))}
+        cliente("dynamodb").put_item(TableName=tabla, Item=item)
+    except ClientError as error:
+        log("error_sugerencia", detalle=str(error))
+        return responder(502, {"error": "No se pudo guardar la sugerencia. Intenta de nuevo."})
+    log("sugerencia", id=id_, nombre=nombre[:80], conPdf=bool(pdf), conEnlace=bool(enlace))
+    return responder(200, {"ok": True, "id": id_})
+
+
 # ----------------------------------------------------------------- /feedback
 
 def feedback(datos):
@@ -191,6 +258,8 @@ def lambda_handler(event, context):
 
     if ruta.endswith("/feedback"):
         return feedback(datos)
+    if ruta.endswith("/sugerir"):
+        return sugerir(datos)
     if ruta.endswith("/preguntar"):
         return preguntar(datos)
     return responder(404, {"error": "Ruta no encontrada."})

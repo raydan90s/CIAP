@@ -9,11 +9,12 @@ Los nombres de botones están en inglés, como en la consola. **Todo en `us-east
 |---|---|
 | Cuenta | `205639150891` (región `us-east-1`) |
 | Knowledge Base | `kb-reglamentos-grupo10` · ID `5JVKQP5UAU` · S3 Vectors + Titan V2 |
-| Fuente de datos usada | `articulos-reglamento-grado` (`6QJS4GTWSY`): 78 artículos, trozos de 500 tokens |
-| Bucket | `grupo10-reglamentos-pdf-isaac`, carpeta `reglamento-de-grado/` |
+| Fuentes de datos | una por reglamento (Bedrock admite un prefijo por fuente), trozos de 500 tokens: `articulos-reglamento-grado` (`6QJS4GTWSY`), `articulos-reglamento-disciplina` (`VIFKYMWF02`), `articulos-reglamento-becas` (`NOIRYHDU6F`), `articulos-reglamento-admision` (`YJITMO7VF8`) |
+| Bucket | `grupo10-reglamentos-pdf-isaac`: una carpeta por reglamento + `pendientes/` (sugerencias sin revisar) |
 | Lambda | `asistente-reglamentos` (Python 3.13, arm64) · modelo Claude Haiku 4.5 |
 | API | `https://d57vsu3x40.execute-api.us-east-1.amazonaws.com` |
 | Opiniones | tabla DynamoDB `feedback-reglamentos-grupo10` |
+| Sugerencias de documentos | tabla DynamoDB `sugerencias-reglamentos-grupo10` (ver *Agregar reglamentos*) |
 | Frontend (Amplify) | **https://chat-reglamentos-grupo10-git.amplify.app** · app `chat-reglamentos-grupo10-git` en **us-east-2 (Ohio)**, conectada a GitHub: cada push a `main` se publica solo |
 | CORS | solo la URL de Amplify y `http://localhost:5173` |
 
@@ -170,6 +171,29 @@ publique solo.
    - Hacer más estricto el `PROMPT` en `backend/app/rag.py`.
    - Ajustar `NUMERO_DE_RESULTADOS`: subirlo a 8 si faltan fragmentos, o bajarlo a 4 si llega ruido.
 4. Guardar `evaluacion/resultados/` en el repo y tomar capturas para las diapositivas.
+
+## Agregar reglamentos: sugerencias de la Biblioteca
+
+En la app, el botón **+** de *Biblioteca* deja que cualquiera sugiera un reglamento (PDF de hasta 4 MB
+o un enlace). **Nada entra a Tomo sin revisión**: el PDF queda en `s3://grupo10-reglamentos-pdf-isaac/pendientes/`
+(una carpeta que la KB no lee) y el registro, en la tabla DynamoDB `sugerencias-reglamentos-grupo10`.
+
+```bash
+pip install -r ingesta/requirements.txt
+python ingesta/revisar_sugerencias.py listar                 # pendientes
+python ingesta/revisar_sugerencias.py descargar <id>         # para leerlo antes de decidir
+python ingesta/revisar_sugerencias.py aprobar <id> --documento reglamento-de-practicas --titulo "Reglamento de Prácticas"
+python ingesta/revisar_sugerencias.py rechazar <id>          # borra el PDF de pendientes/
+```
+
+`aprobar` divide el PDF por artículos, lo sube a `s3://…/<documento>/`, da permiso de lectura a la KB,
+crea un data source para esa carpeta (Bedrock permite **un prefijo por data source**), sincroniza y copia
+el PDF a `frontend/public/reglamentos/`. Después hay que agregar la línea que imprime en
+`frontend/src/lib/reglamentos.js`, hacer commit y push. Si solo trae enlace, descarga el PDF en el
+navegador y pásalo con `--pdf`.
+
+Antes de aprobar, comprueba que sea **oficial y vigente** (índice oficial:
+https://normativainterna.espol.edu.ec/search.aspx?option=reglamentos).
 
 ## Paso 9: Borrar todo (después de la evaluación del jurado)
 

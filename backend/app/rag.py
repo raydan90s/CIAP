@@ -30,8 +30,8 @@ CHARLA = [
 ]
 RESPUESTAS_CHARLA = {
     "saludo": (
-        "¡Hola! Soy Tomo. Respondo preguntas sobre los reglamentos de ESPOL (por ahora, el "
-        "Reglamento de Grado), siempre con el artículo y la página exacta. Por ejemplo: "
+        "¡Hola! Soy Tomo. Respondo preguntas sobre los reglamentos de ESPOL (Grado, Disciplina, "
+        "Becas y Admisión), siempre con el artículo y la página exacta. Por ejemplo: "
         "«¿Qué pasa si repruebo una materia por tercera vez?»"
     ),
     "gracias": "¡De nada! Si te surge otra duda sobre el reglamento, aquí estoy.",

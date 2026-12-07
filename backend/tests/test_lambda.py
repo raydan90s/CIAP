@@ -69,6 +69,9 @@ class ClienteFalso:
     def put_item(self, **parametros):
         self.llamadas.append(parametros)
 
+    def put_object(self, **parametros):
+        self.llamadas.append(parametros)
+
 
 def evento(ruta, cuerpo, metodo="POST"):
     return {
@@ -283,6 +286,45 @@ class Charla(unittest.TestCase):
         r = armar_respuesta({"output": {"text": "Sorry, I am unable to assist you with this request."}, "citations": []})
         self.assertTrue(r["sinInformacion"])
         self.assertEqual(r["respuesta"], SIN_INFORMACION)
+
+
+class Sugerencias(unittest.TestCase):
+    def setUp(self):
+        os.environ.update(TABLA_SUGERENCIAS="sug", BUCKET_SUGERENCIAS="bucket")
+        self.s3, self.ddb = ClienteFalso([]), ClienteFalso([])
+        lf._clientes["s3"], lf._clientes["dynamodb"] = self.s3, self.ddb
+
+    def tearDown(self):
+        for k in ("TABLA_SUGERENCIAS", "BUCKET_SUGERENCIAS"):
+            os.environ.pop(k, None)
+
+    def enviar(self, cuerpo):
+        r = lf.lambda_handler(evento("/sugerir", cuerpo), None)
+        return r["statusCode"], json.loads(r["body"])
+
+    def test_pdf_va_a_pendientes_y_queda_pendiente(self):
+        import base64
+        pdf = base64.b64encode(b"%PDF-1.7 contenido").decode()
+        codigo, cuerpo = self.enviar({"nombre": "Reglamento de Prácticas", "pdf": pdf, "nombreArchivo": "p.pdf"})
+        self.assertEqual(codigo, 200)
+        self.assertTrue(self.s3.llamadas[0]["Key"].startswith("pendientes/"))
+        self.assertEqual(self.ddb.llamadas[0]["Item"]["estado"], {"S": "pendiente"})
+
+    def test_solo_enlace(self):
+        codigo, _ = self.enviar({"nombre": "Reglamento X", "enlace": "https://www.espol.edu.ec/x.pdf"})
+        self.assertEqual(codigo, 200)
+        self.assertEqual(self.s3.llamadas, [])
+
+    def test_validaciones(self):
+        import base64
+        self.assertEqual(self.enviar({"enlace": "https://a.ec/x"})[0], 400)  # sin nombre
+        self.assertEqual(self.enviar({"nombre": "X"})[0], 400)  # sin pdf ni enlace
+        self.assertEqual(self.enviar({"nombre": "X", "enlace": "javascript:alert(1)"})[0], 400)
+        self.assertEqual(self.enviar({"nombre": "X", "pdf": base64.b64encode(b"<html>").decode()})[0], 400)
+        self.assertEqual(self.enviar({"nombre": "X", "pdf": "no es base64!!"})[0], 400)
+        grande = base64.b64encode(b"%PDF" + b"0" * (4 * 1024 * 1024)).decode()
+        self.assertEqual(self.enviar({"nombre": "X", "pdf": grande})[0], 413)
+        self.assertEqual(self.s3.llamadas, [])
 
 
 if __name__ == "__main__":

@@ -36,3 +36,12 @@ export async function enviarOpinion(datos) {
   if (modoDemo) return { ok: true, guardado: false }
   return post('/feedback', datos, 10000)
 }
+
+/** Sugiere un documento para la Biblioteca. Queda pendiente hasta que el equipo lo apruebe. */
+export async function sugerirDocumento(datos) {
+  if (modoDemo) {
+    await new Promise((r) => setTimeout(r, 600))
+    return { ok: true, id: 'demo' }
+  }
+  return post('/sugerir', datos, 30000)
+}

@@ -3,8 +3,10 @@ import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   Bug, Check, ChevronRight, CircleHelp, Copy, Download, Ellipsis, Keyboard, LifeBuoy, PanelLeftClose, Pencil, Pin, PinOff, Settings,
-  SlidersHorizontal, SquarePen, Trash2,
+  Plus, SlidersHorizontal, SquarePen, Trash2,
 } from 'lucide-react'
+import Modal from './Modal.jsx'
+import SugerirDocumento from './SugerirDocumento.jsx'
 import Tomo from './Tomo.jsx'
 import { REGLAMENTOS } from '../lib/reglamentos.js'
 import { iniciales } from '../lib/formato.js'
@@ -12,10 +14,13 @@ import { conversacionComoTexto } from '../lib/historial.js'
 
 const MAX_RECIENTES = 5 // Miller: pocos elementos, fáciles de recorrer
 
-function Seccion({ titulo, children }) {
+function Seccion({ titulo, accion, children }) {
   return (
     <div className="mt-7">
-      <p className="kicker px-3">{titulo}</p>
+      <div className="flex items-center justify-between pl-3 pr-1">
+        <p className="kicker">{titulo}</p>
+        {accion}
+      </div>
       <div className="mt-2 flex flex-col">{children}</div>
     </div>
   )
@@ -120,13 +125,11 @@ function MenuCuenta({ abierto, onCerrar, onConfig, onAyuda }) {
 function MenuConversacion({ estado, onCerrar, onRenombrar, onFijar, onBorrar }) {
   const caja = useRef(null)
   const [pos, setPos] = useState(null)
-  const [confirmar, setConfirmar] = useState(false)
   const [copiado, setCopiado] = useState(false)
   const c = estado?.conversacion
 
   useLayoutEffect(() => {
     if (!estado) return
-    setConfirmar(false)
     setCopiado(false)
     const el = caja.current
     const w = el?.offsetWidth || 220
@@ -202,11 +205,14 @@ function MenuConversacion({ estado, onCerrar, onRenombrar, onFijar, onBorrar }) 
           <div className="mx-3 my-1 border-t border-linea" />
           <button
             role="menuitem"
-            onClick={() => (confirmar ? (onCerrar(), onBorrar(c.id)) : setConfirmar(true))}
+            onClick={() => {
+              onCerrar()
+              onBorrar(c)
+            }}
             className="flex w-full items-center gap-3 rounded-chip px-3 py-2.5 text-left text-[0.875rem] font-medium text-peligro hover:bg-peligro/5 focus-visible:bg-peligro/5"
           >
             <Trash2 size={18} className="shrink-0" />
-            <span className="flex-1">{confirmar ? '¿Eliminar? Pulsa otra vez' : 'Eliminar'}</span>
+            <span className="flex-1">Eliminar</span>
           </button>
         </motion.div>
       )}
@@ -289,6 +295,9 @@ export default function BarraLateral({ conversaciones, actualId, nombre, onNueva
   const fijadas = conversaciones.filter((c) => c.fijada)
   const recientes = conversaciones.filter((c) => !c.fijada).slice(0, MAX_RECIENTES)
   const cerrarMenuChat = useCallback(() => setMenuChat(null), [])
+  const [aBorrar, setABorrar] = useState(null)
+  const [sugerir, setSugerir] = useState(false)
+  const cerrarBorrar = useCallback(() => setABorrar(null), [])
 
   const item = (c) => (
     <ItemConversacion
@@ -332,12 +341,19 @@ export default function BarraLateral({ conversaciones, actualId, nombre, onNueva
       </motion.button>
 
       <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">
-        <Seccion titulo="Biblioteca">
+        <Seccion
+          titulo="Biblioteca"
+          accion={
+            <button onClick={() => setSugerir(true)} aria-label="Sugerir un documento" title="Sugerir un documento" className="boton-icono size-7">
+              <Plus size={16} />
+            </button>
+          }
+        >
           {REGLAMENTOS.map((r) => (
             <div key={r.id} className={`flex items-center justify-between gap-3 px-3 py-2 text-[0.875rem] ${r.disponible ? 'text-tinta' : 'text-tinta-3'}`}>
               <span className="truncate">{r.nombre}</span>
               {r.disponible ? (
-                <span className="font-mono text-[0.6875rem] text-tinta-3">{r.articulos} art.</span>
+                <span className="shrink-0 whitespace-nowrap font-mono text-[0.6875rem] text-tinta-3">{r.articulos} art.</span>
               ) : (
                 <span className="kicker text-[0.625rem]">pronto</span>
               )}
@@ -348,7 +364,28 @@ export default function BarraLateral({ conversaciones, actualId, nombre, onNueva
         {fijadas.length > 0 && <Seccion titulo="Fijadas">{fijadas.map(item)}</Seccion>}
         {recientes.length > 0 && <Seccion titulo="Recientes">{recientes.map(item)}</Seccion>}
       </div>
-      <MenuConversacion estado={menuChat} onCerrar={cerrarMenuChat} onRenombrar={setEditando} onFijar={onFijar} onBorrar={onBorrar} />
+      <MenuConversacion estado={menuChat} onCerrar={cerrarMenuChat} onRenombrar={setEditando} onFijar={onFijar} onBorrar={setABorrar} />
+      <SugerirDocumento abierto={sugerir} onCerrar={() => setSugerir(false)} />
+      <Modal abierto={Boolean(aBorrar)} onCerrar={cerrarBorrar} etiqueta="Eliminar conversación" className="max-w-[26rem] p-6">
+        <p className="font-display text-[1.25rem] font-bold tracking-[-0.02em] text-tinta">¿Eliminar la conversación?</p>
+        <p className="mt-2 text-[0.9375rem] leading-relaxed text-tinta-2">
+          Se borrará <span className="font-medium text-tinta">«{aBorrar?.titulo}»</span> de este navegador. No se puede deshacer.
+        </p>
+        <div className="mt-6 flex justify-end gap-2">
+          <button onClick={cerrarBorrar} className="boton-borde">
+            Cancelar
+          </button>
+          <button
+            onClick={() => {
+              onBorrar(aBorrar.id)
+              setABorrar(null)
+            }}
+            className="inline-flex items-center gap-2 rounded-chip bg-peligro px-3.5 py-2.5 text-[0.8125rem] font-semibold text-white transition-opacity hover:opacity-90"
+          >
+            <Trash2 size={16} /> Eliminar
+          </button>
+        </div>
+      </Modal>
 
       <div className="relative mt-3 border-t border-linea pt-3">
         <MenuCuenta abierto={menu} onCerrar={() => setMenu(false)} onConfig={onConfig} onAyuda={onAyuda} />
