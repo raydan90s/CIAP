@@ -13,7 +13,7 @@ os.environ.setdefault("KB_ID", "KBPRUEBA")
 os.environ.setdefault("MODEL_ARN", "arn:aws:bedrock:us-east-1::foundation-model/amazon.nova-lite-v1:0")
 
 import lambda_function as lf  # noqa: E402
-from rag import PROMPT, SIN_INFORMACION, armar_respuesta, bloque_perfil, prompt_con_perfil  # noqa: E402
+from rag import PROMPT, SIN_INFORMACION, armar_respuesta, bloque_perfil, charla_breve, prompt_con_perfil  # noqa: E402
 
 RESPUESTA = "Según el Artículo 12, debes aprobar todas las materias. También necesitas el inglés."
 
@@ -258,6 +258,31 @@ class Handler(unittest.TestCase):
     def test_feedback_valida_util(self):
         r = lf.lambda_handler(evento("/feedback", {"util": "si"}), None)
         self.assertEqual(r["statusCode"], 400)
+
+
+class Charla(unittest.TestCase):
+    def test_saludos_gracias_y_despedidas(self):
+        for texto in ["hola", "Hola!", "buenos días", "hola tomo", "gracias", "Muchas gracias!!", "chao", "¿Quién eres?"]:
+            self.assertIsNotNone(charla_breve(texto), texto)
+
+    def test_preguntas_reales_no_son_charla(self):
+        for texto in ["hola, ¿qué pasa si repruebo una materia?", "¿cuántas horas de prácticas necesito?", "", "holanda"]:
+            self.assertIsNone(charla_breve(texto), texto)
+
+    def test_saludo_no_llama_a_bedrock(self):
+        os.environ.update(KB_ID="kb", MODEL_ARN="arn")
+        falso = ClienteFalso([])
+        lf._clientes["bedrock-agent-runtime"] = falso
+        r = json.loads(lf.lambda_handler(evento("/preguntar", {"pregunta": "hola"}), None)["body"])
+        self.assertIn("Soy Tomo", r["respuesta"])
+        self.assertEqual(r["citas"], [])
+        self.assertFalse(r["sinInformacion"])
+        self.assertEqual(falso.llamadas, [])
+
+    def test_frase_generica_de_bedrock_se_traduce(self):
+        r = armar_respuesta({"output": {"text": "Sorry, I am unable to assist you with this request."}, "citations": []})
+        self.assertTrue(r["sinInformacion"])
+        self.assertEqual(r["respuesta"], SIN_INFORMACION)
 
 
 if __name__ == "__main__":

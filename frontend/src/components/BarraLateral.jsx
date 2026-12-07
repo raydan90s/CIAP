@@ -1,9 +1,14 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Bug, ChevronRight, CircleHelp, Keyboard, LifeBuoy, PanelLeftClose, Settings, SlidersHorizontal, SquarePen } from 'lucide-react'
+import {
+  Bug, Check, ChevronRight, CircleHelp, Copy, Download, Ellipsis, Keyboard, LifeBuoy, PanelLeftClose, Pencil, Pin, PinOff, Settings,
+  SlidersHorizontal, SquarePen, Trash2,
+} from 'lucide-react'
 import Tomo from './Tomo.jsx'
 import { REGLAMENTOS } from '../lib/reglamentos.js'
 import { iniciales } from '../lib/formato.js'
+import { conversacionComoTexto } from '../lib/historial.js'
 
 const MAX_RECIENTES = 5 // Miller: pocos elementos, fáciles de recorrer
 
@@ -108,9 +113,199 @@ function MenuCuenta({ abierto, onCerrar, onConfig, onAyuda }) {
   )
 }
 
-export default function BarraLateral({ conversaciones, actualId, nombre, onNueva, onAbrir, onConfig, onAyuda, onCerrar }) {
+/**
+ * Menú de una conversación: clic derecho sobre ella (o mantener pulsado en el celular) o el
+ * botón "⋯". Va en un portal para que el cajón móvil (que usa transform) no lo recorte.
+ */
+function MenuConversacion({ estado, onCerrar, onRenombrar, onFijar, onBorrar }) {
+  const caja = useRef(null)
+  const [pos, setPos] = useState(null)
+  const [confirmar, setConfirmar] = useState(false)
+  const [copiado, setCopiado] = useState(false)
+  const c = estado?.conversacion
+
+  useLayoutEffect(() => {
+    if (!estado) return
+    setConfirmar(false)
+    setCopiado(false)
+    const el = caja.current
+    const w = el?.offsetWidth || 220
+    const h = el?.offsetHeight || 240
+    setPos({ x: Math.max(8, Math.min(estado.x, innerWidth - w - 8)), y: Math.max(8, Math.min(estado.y, innerHeight - h - 8)) })
+  }, [estado])
+
+  useEffect(() => {
+    if (!estado) return
+    const fuera = (e) => !caja.current?.contains(e.target) && onCerrar()
+    const tecla = (e) => e.key === 'Escape' && onCerrar()
+    document.addEventListener('pointerdown', fuera)
+    window.addEventListener('keydown', tecla)
+    window.addEventListener('resize', onCerrar)
+    requestAnimationFrame(() => caja.current?.querySelector('[role=menuitem]')?.focus())
+    return () => {
+      document.removeEventListener('pointerdown', fuera)
+      window.removeEventListener('keydown', tecla)
+      window.removeEventListener('resize', onCerrar)
+    }
+  }, [estado, onCerrar])
+
+  // Flechas arriba/abajo recorren las opciones (patrón de menú accesible).
+  const navegar = (e) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+    e.preventDefault()
+    const items = [...caja.current.querySelectorAll('[role=menuitem]')]
+    const i = items.indexOf(document.activeElement)
+    items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus()
+  }
+
+  const copiar = async () => {
+    await navigator.clipboard?.writeText(conversacionComoTexto(c))
+    setCopiado(true)
+    setTimeout(onCerrar, 700)
+  }
+  const descargar = () => {
+    const url = URL.createObjectURL(new Blob([conversacionComoTexto(c)], { type: 'text/plain;charset=utf-8' }))
+    const nombre = c.titulo.replace(/[^\p{L}\p{N} ]/gu, '').trim().slice(0, 40) || 'conversacion'
+    Object.assign(document.createElement('a'), { href: url, download: `Tomo - ${nombre}.txt` }).click()
+    URL.revokeObjectURL(url)
+    onCerrar()
+  }
+
+  return createPortal(
+    <AnimatePresence>
+      {estado && (
+        <motion.div
+          ref={caja}
+          role="menu"
+          aria-label={`Opciones de «${c.titulo}»`}
+          onKeyDown={navegar}
+          onContextMenu={(e) => e.preventDefault()}
+          className="fixed z-[60] w-56 rounded-panel border border-linea bg-superficie p-1.5 shadow-composer"
+          style={{ left: pos?.x ?? estado.x, top: pos?.y ?? estado.y, visibility: pos ? 'visible' : 'hidden' }}
+          initial={{ opacity: 0, scale: 0.96 }}
+          animate={{ opacity: 1, scale: 1 }}
+          exit={{ opacity: 0, scale: 0.96 }}
+          transition={{ duration: 0.12 }}
+        >
+          <ItemMenu icono={Pencil} onClick={() => { onCerrar(); onRenombrar(c.id) }}>
+            Cambiar nombre
+          </ItemMenu>
+          <ItemMenu icono={c.fijada ? PinOff : Pin} onClick={() => { onCerrar(); onFijar(c.id, !c.fijada) }}>
+            {c.fijada ? 'Desfijar' : 'Fijar arriba'}
+          </ItemMenu>
+          <ItemMenu icono={copiado ? Check : Copy} onClick={copiar}>
+            {copiado ? 'Copiada' : 'Copiar como texto'}
+          </ItemMenu>
+          <ItemMenu icono={Download} onClick={descargar}>
+            Descargar (.txt)
+          </ItemMenu>
+          <div className="mx-3 my-1 border-t border-linea" />
+          <button
+            role="menuitem"
+            onClick={() => (confirmar ? (onCerrar(), onBorrar(c.id)) : setConfirmar(true))}
+            className="flex w-full items-center gap-3 rounded-chip px-3 py-2.5 text-left text-[0.875rem] font-medium text-peligro hover:bg-peligro/5 focus-visible:bg-peligro/5"
+          >
+            <Trash2 size={18} className="shrink-0" />
+            <span className="flex-1">{confirmar ? '¿Eliminar? Pulsa otra vez' : 'Eliminar'}</span>
+          </button>
+        </motion.div>
+      )}
+    </AnimatePresence>,
+    document.body,
+  )
+}
+
+function ItemConversacion({ c, actual, editando, menuAbierto, onAbrir, onMenu, onGuardarNombre, onCancelar }) {
+  const [texto, setTexto] = useState(c.titulo)
+  const campo = useRef(null)
+  useEffect(() => {
+    if (!editando) return
+    setTexto(c.titulo)
+    requestAnimationFrame(() => campo.current?.select())
+  }, [editando, c.titulo])
+
+  if (editando) {
+    return (
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          onGuardarNombre(texto)
+        }}
+        className="px-1 py-0.5"
+      >
+        <input
+          ref={campo}
+          value={texto}
+          maxLength={60}
+          onChange={(e) => setTexto(e.target.value)}
+          onBlur={() => onGuardarNombre(texto)}
+          onKeyDown={(e) => e.key === 'Escape' && (e.stopPropagation(), onCancelar())}
+          aria-label="Nuevo nombre de la conversación"
+          className="w-full rounded-chip border border-tinta-3/50 bg-superficie px-2.5 py-1.5 text-[0.875rem] text-tinta"
+        />
+      </form>
+    )
+  }
+
+  const abrirMenu = (e, desdeBoton) => {
+    e.preventDefault()
+    e.stopPropagation()
+    if (desdeBoton) {
+      const r = e.currentTarget.getBoundingClientRect()
+      onMenu(c, r.left, r.bottom + 4)
+    } else onMenu(c, e.clientX, e.clientY)
+  }
+
+  return (
+    <div
+      onContextMenu={(e) => abrirMenu(e, false)}
+      className={`group relative flex items-center rounded-chip transition-colors ${menuAbierto ? 'bg-hilo' : 'hover:bg-hilo'}`}
+    >
+      <button
+        onClick={() => onAbrir(c.id)}
+        aria-current={actual ? 'page' : undefined}
+        className={`flex min-w-0 flex-1 items-center py-2 pl-3 pr-1 text-left text-[0.875rem] ${actual ? 'font-medium text-tinta' : 'text-tinta-2 group-hover:text-tinta'}`}
+      >
+        {actual && <span className="mr-2 inline-block h-3.5 w-[3px] shrink-0 rounded-full bg-primario dark:bg-acento" />}
+        <span className="truncate">{c.titulo}</span>
+      </button>
+      <button
+        onClick={(e) => abrirMenu(e, true)}
+        aria-label={`Opciones de «${c.titulo}»`}
+        aria-haspopup="menu"
+        aria-expanded={menuAbierto}
+        className={`mr-1 grid size-7 shrink-0 place-items-center rounded-lg text-tinta-3 hover:text-tinta focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:hover)]:opacity-0 ${menuAbierto ? '![opacity:1]' : ''}`}
+      >
+        <Ellipsis size={16} />
+      </button>
+    </div>
+  )
+}
+
+export default function BarraLateral({ conversaciones, actualId, nombre, onNueva, onAbrir, onRenombrar, onFijar, onBorrar, onConfig, onAyuda, onCerrar }) {
   const [menu, setMenu] = useState(false)
-  const recientes = conversaciones.slice(0, MAX_RECIENTES)
+  const [menuChat, setMenuChat] = useState(null) // { conversacion, x, y }
+  const [editando, setEditando] = useState(null)
+  const fijadas = conversaciones.filter((c) => c.fijada)
+  const recientes = conversaciones.filter((c) => !c.fijada).slice(0, MAX_RECIENTES)
+  const cerrarMenuChat = useCallback(() => setMenuChat(null), [])
+
+  const item = (c) => (
+    <ItemConversacion
+      key={c.id}
+      c={c}
+      actual={c.id === actualId}
+      editando={editando === c.id}
+      menuAbierto={menuChat?.conversacion.id === c.id}
+      onAbrir={onAbrir}
+      onMenu={(conversacion, x, y) => setMenuChat({ conversacion, x, y })}
+      onGuardarNombre={(t) => {
+        if (t.trim() && t.trim() !== c.titulo) onRenombrar(c.id, t)
+        setEditando(null)
+      }}
+      onCancelar={() => setEditando(null)}
+    />
+  )
 
   return (
     <nav aria-label="Barra lateral" className="flex h-full w-[17.5rem] flex-col border-r border-linea bg-fondo px-3 pb-3 pt-5">
@@ -150,24 +345,10 @@ export default function BarraLateral({ conversaciones, actualId, nombre, onNueva
           ))}
         </Seccion>
 
-        {recientes.length > 0 && (
-          <Seccion titulo="Recientes">
-            {recientes.map((c) => (
-              <button
-                key={c.id}
-                onClick={() => onAbrir(c.id)}
-                aria-current={c.id === actualId ? 'page' : undefined}
-                className={`truncate rounded-chip px-3 py-2 text-left text-[0.875rem] transition-colors ${
-                  c.id === actualId ? 'font-medium text-tinta' : 'text-tinta-2 hover:text-tinta'
-                }`}
-              >
-                {c.id === actualId && <span className="mr-2 inline-block h-3.5 w-[3px] translate-y-0.5 rounded-full bg-primario dark:bg-acento" />}
-                {c.titulo}
-              </button>
-            ))}
-          </Seccion>
-        )}
+        {fijadas.length > 0 && <Seccion titulo="Fijadas">{fijadas.map(item)}</Seccion>}
+        {recientes.length > 0 && <Seccion titulo="Recientes">{recientes.map(item)}</Seccion>}
       </div>
+      <MenuConversacion estado={menuChat} onCerrar={cerrarMenuChat} onRenombrar={setEditando} onFijar={onFijar} onBorrar={onBorrar} />
 
       <div className="relative mt-3 border-t border-linea pt-3">
         <MenuCuenta abierto={menu} onCerrar={() => setMenu(false)} onConfig={onConfig} onAyuda={onAyuda} />

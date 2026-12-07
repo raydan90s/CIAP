@@ -12,6 +12,44 @@ ARTICULO_MENCIONADO = re.compile(r"Art[íi]culo\s+(\d+(?:\.\d+)?)", re.IGNORECAS
 
 SIN_INFORMACION = "No tengo esa información en los reglamentos disponibles."
 
+# Bedrock responde con esta frase fija (en inglés) cuando la búsqueda no trae nada útil o el
+# modelo se niega; para el usuario equivale a "no tengo esa información".
+RESPUESTA_GENERICA_BEDROCK = re.compile(r"unable to assist you with this request", re.I)
+
+# Charla breve (saludos, gracias, despedidas): se responde sin llamar a Bedrock. Solo si el
+# mensaje ENTERO es eso; "hola, ¿qué pasa si repruebo…?" sigue el camino normal.
+_SALUDO = r"(hola|holi|buen[oa]s?( d[ií]as| tardes| noches)?|hey|qu[eé] tal|saludos|hello|hi)"
+_GRACIAS = r"(gracias|muchas gracias|mil gracias|grac[ií]as tomo|thanks|ok gracias|listo gracias|perfecto gracias)"
+_ADIOS = r"(chao|chau|adi[oó]s|hasta luego|nos vemos|bye)"
+_QUIEN = r"(qui[eé]n eres|qu[eé] eres|qu[eé] haces|qu[eé] puedes hacer|c[oó]mo funcionas|ayuda)"
+CHARLA = [
+    (re.compile(rf"^{_SALUDO}( tomo)?$"), "saludo"),
+    (re.compile(rf"^{_GRACIAS}( tomo)?$"), "gracias"),
+    (re.compile(rf"^{_ADIOS}( tomo)?$"), "adios"),
+    (re.compile(rf"^({_SALUDO} )?{_QUIEN}( tomo)?$"), "saludo"),
+]
+RESPUESTAS_CHARLA = {
+    "saludo": (
+        "¡Hola! Soy Tomo. Respondo preguntas sobre los reglamentos de ESPOL (por ahora, el "
+        "Reglamento de Grado), siempre con el artículo y la página exacta. Por ejemplo: "
+        "«¿Qué pasa si repruebo una materia por tercera vez?»"
+    ),
+    "gracias": "¡De nada! Si te surge otra duda sobre el reglamento, aquí estoy.",
+    "adios": "¡Hasta luego! Éxitos en el semestre.",
+}
+
+
+def charla_breve(pregunta):
+    """Respuesta fija si el mensaje es solo un saludo, agradecimiento o despedida; si no, None."""
+    texto = re.sub(r"[^\wáéíóúñü ]", " ", (pregunta or "").lower())
+    texto = re.sub(r"\s+", " ", texto).strip()
+    if not texto or len(texto) > 40:
+        return None
+    for patron, tipo in CHARLA:
+        if patron.match(texto):
+            return RESPUESTAS_CHARLA[tipo]
+    return None
+
 PROMPT = """Eres el asistente de reglamentos de la ESPOL. Respondes preguntas de estudiantes.
 
 Reglas obligatorias:
@@ -198,6 +236,8 @@ def armar_respuesta(resultado):
     if cursor < len(texto):
         segmentos.append({"texto": texto[cursor:], "fuentes": []})
 
+    if not texto or RESPUESTA_GENERICA_BEDROCK.search(texto):
+        texto = SIN_INFORMACION
     sin_informacion = SIN_INFORMACION.lower().rstrip(".") in texto.lower()
     if sin_informacion:
         citas, segmentos = [], [{"texto": texto, "fuentes": []}]

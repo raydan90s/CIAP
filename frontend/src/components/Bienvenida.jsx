@@ -36,7 +36,7 @@ export default function Bienvenida({ nombre, onElegir }) {
         variants={lista}
         initial="initial"
         animate="animate"
-        className="mt-7 grid w-full max-w-[45rem] gap-3 text-left sm:grid-cols-2 bajo:mt-5 muy-bajo:mt-3 muy-bajo:gap-2.5"
+        className="mt-7 grid w-full max-w-[40rem] gap-2.5 text-left sm:grid-cols-2 bajo:mt-5 muy-bajo:mt-3 muy-bajo:gap-2"
       >
         {SUGERENCIAS.map((s, i) => (
           <motion.li key={s.pregunta} variants={item} className={i >= 2 ? 'hidden sm:block' : ''}>
@@ -44,12 +44,12 @@ export default function Bienvenida({ nombre, onElegir }) {
               whileHover={{ y: -2 }}
               whileTap={{ scale: 0.98 }}
               onClick={() => onElegir(s.pregunta)}
-              className="flex h-full w-full flex-col gap-2 rounded-panel border border-linea bg-superficie px-[18px] py-4 text-left transition-colors hover:border-tinta-3/40 bajo:py-3.5 muy-bajo:gap-1.5 muy-bajo:py-3"
+              className="flex h-full w-full flex-col gap-1.5 rounded-[16px] border border-linea bg-superficie px-4 py-3 text-left transition-colors hover:border-tinta-3/40 muy-bajo:gap-1 muy-bajo:py-2.5"
             >
-              <span className="kicker">{s.reglamento}</span>
+              <span className="kicker text-[0.625rem]">{s.reglamento}</span>
               <span className="flex w-full items-end gap-3">
-                <span className="flex-1 text-[0.9375rem] font-medium leading-snug text-tinta">{s.pregunta}</span>
-                <ArrowRight size={18} className="mb-0.5 shrink-0 text-tinta-3" />
+                <span className="flex-1 text-[0.875rem] font-medium leading-snug text-tinta">{s.pregunta}</span>
+                <ArrowRight size={16} className="mb-0.5 shrink-0 text-tinta-3" />
               </span>
             </motion.button>
           </motion.li>

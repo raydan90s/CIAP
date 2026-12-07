@@ -21,6 +21,7 @@ from rag import (
     NUMERO_DE_RESULTADOS,
     SIN_INFORMACION,
     armar_respuesta,
+    charla_breve,
     completar_citas,
     configuracion_rag,
     necesita_citas_de_respaldo,
@@ -79,6 +80,17 @@ def preguntar(datos):
         return responder(400, {"error": "Falta la pregunta."})
     if len(pregunta) > MAX_PREGUNTA:
         return responder(400, {"error": f"La pregunta supera los {MAX_PREGUNTA} caracteres."})
+
+    charla = charla_breve(pregunta)
+    if charla:
+        log("charla", pregunta=pregunta[:60])
+        return responder(200, {
+            "respuesta": charla,
+            "sinInformacion": False,
+            "segmentos": [{"texto": charla, "fuentes": []}],
+            "citas": [],
+            "sessionId": session_id,
+        })
 
     parametros = {
         "input": {"text": pregunta},

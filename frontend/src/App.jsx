@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { Menu, SquarePen } from 'lucide-react'
 import { enviarOpinion, modoDemo, preguntar } from './lib/api.js'
 import { perfilParaApi, usePreferencias } from './lib/preferencias.jsx'
-import { guardarConversacion, leerConversaciones } from './lib/historial.js'
+import { borrarConversacion, fijarConversacion, guardarConversacion, leerConversaciones, renombrarConversacion } from './lib/historial.js'
 import { registrar } from './lib/uso.js'
 import { nombreCorto } from './lib/reglamentos.js'
 import { callar, leerEnVozAlta, puedeLeer } from './lib/voz.js'
@@ -167,6 +167,12 @@ export default function App() {
       nombre={prefs.nombre}
       onNueva={nuevaConversacion}
       onAbrir={abrirConversacion}
+      onRenombrar={(id, titulo) => setConversaciones(renombrarConversacion(id, titulo))}
+      onFijar={(id, fijada) => setConversaciones(fijarConversacion(id, fijada))}
+      onBorrar={(id) => {
+        setConversaciones(borrarConversacion(id))
+        if (id === conversacionId) nuevaConversacion()
+      }}
       onConfig={(p) => {
         setCajon(false)
         setConfig(p)
