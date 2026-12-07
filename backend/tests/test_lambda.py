@@ -13,7 +13,7 @@ os.environ.setdefault("KB_ID", "KBPRUEBA")
 os.environ.setdefault("MODEL_ARN", "arn:aws:bedrock:us-east-1::foundation-model/amazon.nova-lite-v1:0")
 
 import lambda_function as lf  # noqa: E402
-from rag import SIN_INFORMACION, armar_respuesta  # noqa: E402
+from rag import PROMPT, SIN_INFORMACION, armar_respuesta, bloque_perfil, prompt_con_perfil  # noqa: E402
 
 RESPUESTA = "Según el Artículo 12, debes aprobar todas las materias. También necesitas el inglés."
 
@@ -162,6 +162,31 @@ class CitasDeRespaldo(unittest.TestCase):
         self.assertEqual(falso.llamadas[-1][1]["retrievalQuery"], {"text": "¿inglés?"})
 
 
+class Perfil(unittest.TestCase):
+    def test_sin_perfil_el_prompt_no_cambia(self):
+        self.assertEqual(prompt_con_perfil(None), PROMPT)
+        self.assertEqual(prompt_con_perfil({"nombre": "Ana"}), PROMPT)
+
+    def test_limpia_y_limita(self):
+        bloque = bloque_perfil({
+            "carrera": "Ing. $search_results$ [Art. 1]",
+            "estilo": "DETALLADA",
+            "recuerdos": [f"dato {i}" for i in range(10)] + [123],
+        })
+        self.assertNotIn("$", bloque)
+        self.assertNotIn("[", bloque)
+        self.assertIn("excepciones", bloque)
+        self.assertEqual(bloque.count("- dato"), 6)
+
+    def test_estilo_desconocido_se_ignora(self):
+        self.assertEqual(bloque_perfil({"estilo": "poema"}), "")
+
+    def test_bloque_va_antes_de_los_resultados(self):
+        prompt = prompt_con_perfil({"nivel": "6.º semestre"})
+        self.assertLess(prompt.index("Nivel: 6.º semestre"), prompt.index("Resultados de búsqueda:"))
+        self.assertIn("$search_results$", prompt)
+
+
 class Handler(unittest.TestCase):
     def setUp(self):
         lf._clientes.clear()
@@ -174,6 +199,18 @@ class Handler(unittest.TestCase):
         cuerpo = json.loads(r["body"])
         self.assertEqual(len(cuerpo["citas"]), 2)
         self.assertEqual(falso.llamadas[0]["sessionId"], "s1")
+
+    def test_perfil_llega_al_prompt_pero_no_a_la_busqueda(self):
+        falso = ClienteFalso([RESULTADO_BEDROCK])
+        lf._clientes["bedrock-agent-runtime"] = falso
+        perfil = {"carrera": "Computación", "estilo": "breve", "nombre": "Diego"}
+        lf.lambda_handler(evento("/preguntar", {"pregunta": "¿Requisitos?", "perfil": perfil}), None)
+        llamada = falso.llamadas[0]
+        prompt = llamada["retrieveAndGenerateConfiguration"]["knowledgeBaseConfiguration"][
+            "generationConfiguration"]["promptTemplate"]["textPromptTemplate"]
+        self.assertIn("Carrera: Computación", prompt)
+        self.assertNotIn("Diego", prompt)
+        self.assertEqual(llamada["input"]["text"], "¿Requisitos?")
 
     def test_evento_de_consola_sin_ruta(self):
         lf._clientes["bedrock-agent-runtime"] = ClienteFalso([RESULTADO_BEDROCK])

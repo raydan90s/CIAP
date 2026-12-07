@@ -2,10 +2,20 @@
 <html lang="es">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="Asistente que responde preguntas sobre los reglamentos de la ESPOL citando documento, artículo y página." />
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📘</text></svg>" />
-    <title>Asistente de Reglamentos</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="description" content="Tomo responde preguntas sobre los reglamentos de la ESPOL citando documento, artículo y página." />
+    <meta name="theme-color" content="#F4F6FA" />
+    <link rel="icon" type="image/svg+xml" href="/tomo.svg" />
+    <title>Tomo · Reglamentos ESPOL</title>
+    <script>
+      // Aplica tema y tamaño de letra antes de pintar, para que no parpadee en claro.
+      try {
+        var p = JSON.parse(localStorage.getItem('tomo:preferencias:v1') || '{}')
+        var oscuro = p.tema === 'oscuro' || (p.tema !== 'claro' && matchMedia('(prefers-color-scheme: dark)').matches)
+        document.documentElement.dataset.tema = oscuro ? 'oscuro' : 'claro'
+        if (p.letra === 'grande') document.documentElement.dataset.letra = 'grande'
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

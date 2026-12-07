@@ -27,9 +27,9 @@ async function post(ruta, datos, ms = 35000) {
   }
 }
 
-export function preguntar(pregunta, sessionId) {
+export function preguntar(pregunta, sessionId, perfil) {
   if (modoDemo) return respuestaDemo(pregunta, sessionId)
-  return post('/preguntar', { pregunta, sessionId })
+  return post('/preguntar', { pregunta, sessionId, perfil })
 }
 
 export async function enviarOpinion(datos) {

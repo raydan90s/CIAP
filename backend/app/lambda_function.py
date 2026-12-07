@@ -1,7 +1,7 @@
 """Lambda del Asistente de Reglamentos ESPOL (Grupo 10 · CIAP).
 
 Rutas (API Gateway HTTP API, payload 2.0):
-  POST /preguntar  {"pregunta": str, "sessionId"?: str}
+  POST /preguntar  {"pregunta": str, "sessionId"?: str, "perfil"?: {carrera, nivel, estilo, recuerdos}}
                    -> {"respuesta", "sinInformacion", "segmentos", "citas", "sessionId"}
   POST /feedback   {"pregunta", "respuesta", "util": bool, "sessionId"?, "comentario"?}
                    -> {"ok": true, "guardado": bool}
@@ -83,7 +83,7 @@ def preguntar(datos):
     parametros = {
         "input": {"text": pregunta},
         "retrieveAndGenerateConfiguration": configuracion_rag(
-            os.environ["KB_ID"], os.environ["MODEL_ARN"]
+            os.environ["KB_ID"], os.environ["MODEL_ARN"], datos.get("perfil")
         ),
     }
     if session_id:

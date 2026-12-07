@@ -16,7 +16,7 @@ export async function respuestaDemo(pregunta, sessionId) {
 
   const partes = [
     'Respuesta de demostración: según el Artículo 12, este párrafo representa lo que diría el reglamento',
-    ' y aparece con su cita a la derecha. ',
+    ' y lleva su número de fuente al final. ',
     'Una segunda idea vendría respaldada por el Artículo 13, en otra página.',
   ]
   return {
@@ -31,12 +31,12 @@ export async function respuestaDemo(pregunta, sessionId) {
       {
         id: 1, documento: 'reglamento-de-grado', titulo: 'Reglamento de Grado (demo)', archivo: 'reglamento-de-grado.pdf',
         articulo: '12', pagina: 5, paginaFin: 6,
-        texto: 'Texto de ejemplo del fragmento recuperado. Cuando conecten la API, aquí aparecerá el texto real del artículo citado.',
+        texto: 'Artículo 12.- Ejemplo de artículo. - Texto de ejemplo del fragmento recuperado. Con la API conectada, aquí aparece el texto real del artículo citado.',
       },
       {
         id: 2, documento: 'reglamento-de-grado', titulo: 'Reglamento de Grado (demo)', archivo: 'reglamento-de-grado.pdf',
         articulo: '13', pagina: 7, paginaFin: null,
-        texto: 'Otro fragmento de ejemplo. Pulsa «Ver en el PDF» para abrir el documento en la página citada.',
+        texto: 'Artículo 13.- Otro artículo de ejemplo. - Otro fragmento de ejemplo. Usa «Abrir el PDF» para ver el documento en la página citada.',
       },
     ],
     sessionId: sesion,
