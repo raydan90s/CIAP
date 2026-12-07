@@ -83,7 +83,7 @@ function MenuCuenta({ abierto, onCerrar, onConfig, onAyuda }) {
                 <motion.div
                   role="menu"
                   aria-label="Ayuda"
-                  className="absolute bottom-0 left-full z-10 ml-2 w-56 rounded-panel border border-linea bg-superficie p-1.5 shadow-composer max-lg:bottom-full max-lg:left-0 max-lg:mb-2 max-lg:ml-0"
+                  className="absolute bottom-full left-0 z-10 mb-2 w-56 rounded-panel border border-linea bg-superficie p-1.5 shadow-composer lg:bottom-0 lg:left-full lg:mb-0 lg:ml-2"
                   initial={{ opacity: 0, x: -6 }}
                   animate={{ opacity: 1, x: 0 }}
                   exit={{ opacity: 0, x: -6 }}

@@ -221,8 +221,12 @@ export default function App() {
           </p>
         )}
 
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto flex max-w-[45rem] flex-col gap-7 px-4 py-6 sm:px-6 lg:py-10">
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+          <div
+            className={`mx-auto flex w-full max-w-[45rem] flex-col gap-7 px-4 sm:px-6 ${
+              mensajes.length ? 'py-6 lg:py-10' : 'my-auto py-4'
+            }`}
+          >
             {mensajes.length === 0 ? (
               <Bienvenida nombre={prefs.nombre} onElegir={enviar} />
             ) : (
@@ -239,7 +243,7 @@ export default function App() {
                 />
               ))
             )}
-            <div ref={finRef} />
+            {mensajes.length > 0 && <div ref={finRef} />}
           </div>
         </div>
 

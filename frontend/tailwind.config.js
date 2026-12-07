@@ -18,6 +18,14 @@ export default {
   future: { hoverOnlyWhenSupported: true },
   theme: {
     extend: {
+      // Pantallas bajas (laptops con barra de tareas, ventanas pequeñas): la bienvenida se compacta
+      // para caber entera sin scroll.
+      screens: {
+        bajo: { raw: '(max-height: 820px)' },
+        medio: { raw: '(max-height: 660px)' },
+        'muy-bajo': { raw: '(max-height: 620px)' },
+        'movil-bajo': { raw: '(max-width: 639px) and (max-height: 720px)' },
+      },
       colors: {
         fondo: c('fondo'),
         superficie: c('superficie'),
