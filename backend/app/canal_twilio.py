@@ -1,0 +1,239 @@
+"""Tomo por WhatsApp, SMS y llamada telefónica, a través de un número de Twilio.
+
+Mismo cerebro que la web (lambda_function.consultar): solo cambia cómo entra la pregunta y
+cómo sale la respuesta.
+
+  POST /twilio/whatsapp  mensajes de WhatsApp y SMS (Twilio manda "From" = "whatsapp:+1..." o "+1...")
+                         -> TwiML <Message> con la respuesta, la cita y el enlace al PDF en la página
+  POST /twilio/voz       llamada al número: <Gather input="speech"> escucha, Polly.Lupe responde
+
+Seguridad: cada petición trae X-Twilio-Signature (HMAC-SHA1 con el Auth Token de la cuenta).
+Sin token configurado o con firma inválida, no se responde nada.
+Privacidad: el número de teléfono nunca se guarda; la memoria de cada chat usa un HMAC del número.
+"""
+
+import base64
+import hashlib
+import hmac
+import os
+import re
+import time
+from urllib.parse import parse_qsl, quote, urlencode
+from xml.sax.saxutils import escape, quoteattr
+
+from rag import SIN_INFORMACION, texto_para_voz
+
+MAX_MENSAJE = 1500  # Twilio corta en 1600 caracteres
+HORAS_DE_MEMORIA = 12
+VOZ_TELEFONO = "Polly.Lupe-Neural"
+IDIOMA = "es-US"
+PISTAS = "reglamento, beca, matrícula, tercera matrícula, nivelación, admisión, disciplina, falta, sanción, prácticas, materia integradora, titulación, ESPOL"
+
+REINICIAR = re.compile(r"^\s*(nuevo|nueva|reiniciar|empezar de nuevo|borrar)\s*[.!]?\s*$", re.I)
+# Solo si TODO lo dicho es una despedida: "no puedo pagar la matrícula" es una pregunta.
+DESPEDIDA = re.compile(
+    r"^\s*(no|nada|nada más|no,? gracias|eso es todo|ya no|ya está|chao|chau|adi[oó]s|hasta luego|gracias)"
+    r"(,? (gracias|eso es todo|chao|adi[oó]s))?[\s.!¡]*$",
+    re.I,
+)
+
+BIENVENIDA_TELEFONO = "Hola, soy Tomo, el asistente de reglamentos de Espol. ¿Qué quieres saber?"
+OTRA_PREGUNTA = "¿Tienes otra pregunta?"
+NO_TE_ESCUCHE = "No te escuché. Pregúntame, por ejemplo, qué pasa si repruebo una materia por tercera vez."
+ADIOS_TELEFONO = "Gracias por llamar. ¡Éxitos en el semestre!"
+SOLO_TEXTO = "Por ahora solo leo mensajes de texto. Escríbeme tu pregunta sobre los reglamentos de ESPOL."
+REINICIADO = "Listo, empecemos de nuevo. ¿Qué quieres saber de los reglamentos?"
+FALLO = "Perdón, no pude consultar los reglamentos en este momento. Intenta de nuevo en un minuto."
+
+
+# ------------------------------------------------------------------ utilidades
+
+def leer_formulario(event):
+    cuerpo = event.get("body") or ""
+    if event.get("isBase64Encoded"):
+        cuerpo = base64.b64decode(cuerpo).decode("utf-8")
+    return dict(parse_qsl(cuerpo, keep_blank_values=True))
+
+
+def url_de(event):
+    """La URL exacta que Twilio firmó: https://host/ruta?consulta."""
+    cabeceras = {k.lower(): v for k, v in (event.get("headers") or {}).items()}
+    url = f"https://{cabeceras.get('host', '')}{event.get('rawPath', '')}"
+    if event.get("rawQueryString"):
+        url += f"?{event['rawQueryString']}"
+    return url
+
+
+def firma_valida(event, parametros, token):
+    cabeceras = {k.lower(): v for k, v in (event.get("headers") or {}).items()}
+    recibida = cabeceras.get("x-twilio-signature", "")
+    datos = url_de(event) + "".join(f"{k}{parametros[k]}" for k in sorted(parametros))
+    esperada = base64.b64encode(hmac.new(token.encode(), datos.encode("utf-8"), hashlib.sha1).digest()).decode()
+    return bool(recibida) and hmac.compare_digest(recibida, esperada)
+
+
+def twiml(xml_interno):
+    return {
+        "statusCode": 200,
+        "headers": {"Content-Type": "text/xml; charset=utf-8"},
+        "body": f'<?xml version="1.0" encoding="UTF-8"?><Response>{xml_interno}</Response>',
+    }
+
+
+def rechazo(codigo):
+    return {"statusCode": codigo, "headers": {"Content-Type": "text/plain"}, "body": ""}
+
+
+def clave_privada(numero, token):
+    """Identificador estable del chat sin guardar el número."""
+    return hmac.new(token.encode(), numero.encode(), hashlib.sha256).hexdigest()
+
+
+def url_publica(cita):
+    base = os.environ.get("URL_PUBLICA", "https://chat-reglamentos-grupo10-git.amplify.app").rstrip("/")
+    url = f"{base}/reglamentos/{quote(cita.get('archivo') or '')}"
+    return f"{url}#page={cita['pagina']}" if cita.get("pagina") else url
+
+
+def etiqueta_cita(cita):
+    titulo = re.sub(r"\s+de la ESPOL$", "", cita.get("titulo") or cita.get("documento") or "", flags=re.I)
+    partes = [titulo]
+    if cita.get("articulo"):
+        partes.append(f"Art. {cita['articulo']}" if re.match(r"^\d", str(cita["articulo"])) else str(cita["articulo"]))
+    if cita.get("pagina"):
+        partes.append(f"pág. {cita['pagina']}")
+    return " · ".join(p for p in partes if p)
+
+
+def mensaje_con_citas(cuerpo, whatsapp=True, max_citas=2):
+    """Respuesta + citas + enlace al PDF en la página, en el formato de un chat."""
+    texto = cuerpo["respuesta"].strip()
+    citas = [] if cuerpo.get("sinInformacion") else (cuerpo.get("citas") or [])[:max_citas]
+    lineas = []
+    for c in citas:
+        if whatsapp:
+            lineas.append(f"📄 *{etiqueta_cita(c)}*\n{url_publica(c)}")
+        else:
+            lineas.append(f"{etiqueta_cita(c)}: {url_publica(c)}")
+    pie = "\n\n".join(lineas)
+    espacio = MAX_MENSAJE - len(pie) - 2
+    if len(texto) > espacio:
+        texto = texto[: espacio - 1].rsplit(" ", 1)[0] + "…"
+    return f"{texto}\n\n{pie}" if pie else texto
+
+
+# ------------------------------------------------------------- memoria del chat
+
+def leer_sesion(ddb, tabla, clave):
+    if not tabla:
+        return None
+    item = ddb.get_item(TableName=tabla, Key={"id": {"S": clave}}).get("Item") or {}
+    if int((item.get("expira") or {}).get("N", "0")) < time.time():
+        return None
+    return (item.get("sessionId") or {}).get("S")
+
+
+def guardar_sesion(ddb, tabla, clave, session_id):
+    if not tabla or not session_id:
+        return
+    ddb.put_item(TableName=tabla, Item={
+        "id": {"S": clave},
+        "sessionId": {"S": session_id},
+        "expira": {"N": str(int(time.time()) + HORAS_DE_MEMORIA * 3600)},
+    })
+
+
+def borrar_sesion(ddb, tabla, clave):
+    if tabla:
+        ddb.delete_item(TableName=tabla, Key={"id": {"S": clave}})
+
+
+# ------------------------------------------------------------------ WhatsApp/SMS
+
+def whatsapp(event, consultar, cliente, ErrorConsulta, log):
+    token = os.environ.get("TWILIO_AUTH_TOKEN")
+    if not token:
+        return rechazo(503)
+    parametros = leer_formulario(event)
+    if not firma_valida(event, parametros, token):
+        log("twilio_firma_invalida", ruta=event.get("rawPath"))
+        return rechazo(403)
+
+    origen = parametros.get("From", "")
+    es_whatsapp = origen.startswith("whatsapp:")
+    canal = "whatsapp" if es_whatsapp else "sms"
+    texto = (parametros.get("Body") or "").strip()[:1000]
+    tabla = os.environ.get("TABLA_SESIONES")
+    ddb = cliente("dynamodb")
+    clave = clave_privada(origen, token)
+
+    if not texto:
+        return twiml(f"<Message>{escape(SOLO_TEXTO)}</Message>")
+    if REINICIAR.match(texto):
+        borrar_sesion(ddb, tabla, clave)
+        return twiml(f"<Message>{escape(REINICIADO)}</Message>")
+
+    try:
+        session_id = leer_sesion(ddb, tabla, clave)
+    except Exception as error:  # la memoria es opcional: sin ella igual se responde
+        log("error_sesion", detalle=str(error))
+        session_id = None
+    try:
+        cuerpo = consultar(texto, session_id, None, voz=False, canal=canal)
+    except ErrorConsulta:
+        return twiml(f"<Message>{escape(FALLO)}</Message>")
+    try:
+        guardar_sesion(ddb, tabla, clave, cuerpo.get("sessionId"))
+    except Exception as error:
+        log("error_sesion", detalle=str(error))
+    return twiml(f"<Message>{escape(mensaje_con_citas(cuerpo, whatsapp=es_whatsapp))}</Message>")
+
+
+# --------------------------------------------------------------- llamada telefónica
+
+def _decir(texto):
+    return f'<Say voice="{VOZ_TELEFONO}" language="{IDIOMA}">{escape(texto)}</Say>'
+
+
+def _escuchar(url_base, sesion, silencios, pregunta_hablada):
+    accion = f"{url_base}?{urlencode({'s': sesion or '', 'n': silencios})}"
+    return (
+        f'<Gather input="speech" language="{IDIOMA}" speechTimeout="auto" actionOnEmptyResult="true" '
+        f'hints={quoteattr(PISTAS)} action={quoteattr(accion)} method="POST">'
+        f"{_decir(pregunta_hablada)}</Gather>"
+    )
+
+
+def llamada(event, consultar, ErrorConsulta, log):
+    token = os.environ.get("TWILIO_AUTH_TOKEN")
+    if not token:
+        return rechazo(503)
+    parametros = leer_formulario(event)
+    if not firma_valida(event, parametros, token):
+        log("twilio_firma_invalida", ruta=event.get("rawPath"))
+        return rechazo(403)
+
+    consulta = dict(parse_qsl(event.get("rawQueryString") or ""))
+    url_base = url_de(event).split("?", 1)[0]
+    sesion = consulta.get("s") or None
+    silencios = int(consulta.get("n", "0") or 0)
+    dicho = (parametros.get("SpeechResult") or "").strip()
+
+    if "n" not in consulta:  # recién contesta
+        log("llamada_telefono", estado="inicio")
+        return twiml(_escuchar(url_base, None, 0, BIENVENIDA_TELEFONO))
+
+    if not dicho:
+        if silencios >= 1:
+            return twiml(_decir(ADIOS_TELEFONO) + "<Hangup/>")
+        return twiml(_escuchar(url_base, sesion, silencios + 1, NO_TE_ESCUCHE))
+
+    if DESPEDIDA.match(dicho):
+        return twiml(_decir(ADIOS_TELEFONO) + "<Hangup/>")
+
+    try:
+        cuerpo = consultar(dicho[:1000], sesion, None, voz=True, canal="telefono")
+    except ErrorConsulta:
+        return twiml(_escuchar(url_base, sesion, 0, FALLO + " " + OTRA_PREGUNTA))
+    respuesta = texto_para_voz(cuerpo["respuesta"]) or SIN_INFORMACION
+    return twiml(_decir(respuesta) + _escuchar(url_base, cuerpo.get("sessionId") or sesion, 0, OTRA_PREGUNTA))

@@ -23,6 +23,9 @@
 | ☑ | **Volver a subir Disciplina, Becas y Admisión** | Se corrigió la división por artículos (los títulos de capítulo con número romano se colaban en el artículo anterior, por ejemplo "CAPITULO XVI…" al final del Art. 35 de Becas). Sync de `ingesta/salida/reglamento-de-{disciplina,becas,admision}` a S3 con `--delete` y una ingesta a la vez: `VIFKYMWF02`, `NOIRYHDU6F`, `YJITMO7VF8`. |
 | ☑ | **Repetir la evaluación** | 10-dic: sigue en 25/26 y 0/6 alucinaciones (la falla ahora es la #10). El README y la diapositiva 7 siguen siendo correctos. |
 | ☑ | **Subir los cambios a GitHub** (push a `main`) | Tema negro, Biblioteca plegable, corrección de la división, "Llamar a Tomo", README, plantilla SAM. Amplify publica solo. |
+| ☑ | **WhatsApp, SMS y teléfono con Twilio** | Desplegado el 10-dic en +1 945 334 8330. Falta probar desde un celular y poner `…/twilio/voz` en Voice → "A call comes in". |
+| ☐ | **Cambiar el Auth Token de Twilio** después de la presentación | Se pegó en un chat. Twilio → Account → API keys & tokens, actualizar `material/twilio.txt` y volver a correr `desplegar.py`. |
+| ☐ | SMS a números de EE. UU. | Requiere el registro A2P 10DLC de Twilio; WhatsApp y llamadas no lo necesitan. |
 | ☐ | Actualizar `docs/CONTEXTO.md` | Las secciones 6 y 7 (estado y plan) quedaron viejas. |
 
 ## ⚪ Equipo (no es código, pero se califica)
@@ -43,7 +46,7 @@
 | 0:00–0:30 | Un PDF de 40 páginas, buscando con Ctrl+F | El problema: los reglamentos son largos y una respuesta inventada puede costarte una materia o una beca. |
 | 0:30–1:15 | Pregunta escrita: "¿Qué pasa si repruebo una materia por tercera vez?" → `[1]` → panel con el artículo → "Abrir el PDF en la página" | Tomo responde solo con los PDF oficiales y cita documento, artículo y página. |
 | 1:15–1:40 | Pregunta trampa: "¿Cuánto cuesta el parqueadero?" | Si no está en los reglamentos, lo dice. 0 de 6 alucinaciones en las pruebas. |
-| 1:40–2:40 | **Llamar a Tomo**: preguntar en voz alta algo de Becas | Lo que nos hace distintos: mientras Tomo habla, el artículo que cita se abre en pantalla. |
+| 1:40–2:40 | **Llamar a Tomo**: preguntar en voz alta algo de Becas, y después la misma pregunta por **WhatsApp** | Lo que nos hace distintos: mientras Tomo habla, el artículo que cita se abre en pantalla. Un cerebro, varios canales: en WhatsApp llega con la cita y el enlace a la página. |
 | 2:40–3:20 | Diagrama de arquitectura | Amplify → API Gateway → Lambda → Bedrock Knowledge Base (S3 Vectors, Titan V2) + Claude Haiku 4.5 + Polly. Todo serverless, pago por uso. |
 | 3:20–3:45 | Tabla de resultados | 25 de 26 preguntas correctas con la cita exacta. |
 | 3:45–4:00 | Equipo y URL | Grupo 10 y el enlace a la página. |

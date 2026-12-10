@@ -15,6 +15,7 @@ Uso:
 import argparse
 import io
 import json
+import os
 import sys
 import time
 import urllib.request
@@ -32,6 +33,8 @@ NOMBRE = "asistente-reglamentos"
 ROL = f"{NOMBRE}-lambda"
 TABLA = "feedback-reglamentos-grupo10"
 TABLA_SUGERENCIAS = "sugerencias-reglamentos-grupo10"
+TABLA_SESIONES = "sesiones-canales-grupo10"  # memoria de WhatsApp/SMS (clave = HMAC del número, expira sola)
+ARCHIVO_TWILIO = Path(__file__).resolve().parent.parent / "material" / "twilio.txt"  # fuera de git
 BUCKET = "grupo10-reglamentos-pdf-isaac"  # mismo bucket de la KB; las sugerencias van a pendientes/
 API = "api-reglamentos-grupo10"
 ETIQUETAS = {"proyecto": "ciap-grupo10"}
@@ -56,7 +59,7 @@ def zip_del_codigo():
     return buffer.getvalue()
 
 
-def asegurar_rol(iam, cuenta, kb_id, arn_tabla, arn_sugerencias):
+def asegurar_rol(iam, cuenta, kb_id, arn_tabla, arn_sugerencias, arn_sesiones):
     confianza = {
         "Version": "2012-10-17",
         "Statement": [{"Effect": "Allow", "Principal": {"Service": "lambda.amazonaws.com"}, "Action": "sts:AssumeRole"}],
@@ -71,6 +74,8 @@ def asegurar_rol(iam, cuenta, kb_id, arn_tabla, arn_sugerencias):
              "Resource": [f"arn:aws:bedrock:{REGION}:{cuenta}:inference-profile/*", "arn:aws:bedrock:*::foundation-model/*"]},
             {"Sid": "GuardarOpiniones", "Effect": "Allow", "Action": ["dynamodb:PutItem"], "Resource": arn_tabla},
             {"Sid": "GuardarSugerencias", "Effect": "Allow", "Action": ["dynamodb:PutItem"], "Resource": arn_sugerencias},
+            {"Sid": "MemoriaDeChats", "Effect": "Allow",
+             "Action": ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:DeleteItem"], "Resource": arn_sesiones},
             # Solo puede ESCRIBIR en pendientes/: nunca toca las carpetas que lee la KB.
             {"Sid": "SubirPdfSugerido", "Effect": "Allow", "Action": ["s3:PutObject"],
              "Resource": f"arn:aws:s3:::{BUCKET}/pendientes/*"},
@@ -108,6 +113,32 @@ def asegurar_tabla(ddb, nombre=TABLA):
         ddb.get_waiter("table_exists").wait(TableName=nombre)
         print(f"  tabla creada: {nombre}")
     return arn
+
+
+def asegurar_ttl(ddb, nombre, atributo="expira"):
+    estado = ddb.describe_time_to_live(TableName=nombre)["TimeToLiveDescription"].get("TimeToLiveStatus")
+    if estado not in ("ENABLED", "ENABLING"):
+        ddb.update_time_to_live(TableName=nombre, TimeToLiveSpecification={"Enabled": True, "AttributeName": atributo})
+        print(f"  expiración automática activada en {nombre}")
+
+
+def token_twilio(lam):
+    """Auth Token de Twilio: variable de entorno, material/twilio.txt o el que ya tenga la Lambda.
+    Nunca se imprime ni se guarda en el repo."""
+    token = os.environ.get("TWILIO_AUTH_TOKEN", "").strip()
+    if not token and ARCHIVO_TWILIO.exists():
+        for linea in ARCHIVO_TWILIO.read_text(encoding="utf-8").splitlines():
+            clave, _, valor = linea.partition("=")
+            if clave.strip().upper() in ("TWILIO_AUTH_TOKEN", "AUTH_TOKEN", "AUTH TOKEN"):
+                token = valor.strip().strip('"').strip("'")
+    if not token:
+        try:
+            actuales = lam.get_function_configuration(FunctionName=NOMBRE)["Environment"]["Variables"]
+            token = actuales.get("TWILIO_AUTH_TOKEN", "")
+        except (lam.exceptions.ResourceNotFoundException, KeyError):
+            token = ""
+    print(f"  Twilio: {'token configurado' if token else 'sin token (las rutas /twilio/* responderán 503)'}")
+    return token
 
 
 def asegurar_lambda(lam, arn_rol, variables, rol_nuevo):
@@ -160,7 +191,8 @@ def asegurar_api(apigw, lam, cuenta, arn_lambda, origen):
         )["IntegrationId"]
 
     rutas = {r["RouteKey"] for r in apigw.get_routes(ApiId=api_id)["Items"]}
-    for ruta in ["POST /preguntar", "POST /feedback", "POST /sugerir", "POST /voz", "GET /salud"]:
+    for ruta in ["POST /preguntar", "POST /feedback", "POST /sugerir", "POST /voz",
+                  "POST /twilio/whatsapp", "POST /twilio/voz", "GET /salud"]:
         if ruta not in rutas:
             apigw.create_route(ApiId=api_id, RouteKey=ruta, Target=f"integrations/{integracion}")
 
@@ -207,19 +239,24 @@ def main():
     cuenta = identidad["Account"]
     print(f"Cuenta {cuenta} como {identidad['Arn'].split('/')[-1]} · región {REGION}")
 
-    paso("Tablas DynamoDB (opiniones y sugerencias de documentos)")
+    paso("Tablas DynamoDB (opiniones, sugerencias y memoria de WhatsApp)")
     ddb = sesion.client("dynamodb")
     arn_tabla = asegurar_tabla(ddb)
     arn_sugerencias = asegurar_tabla(ddb, TABLA_SUGERENCIAS)
+    arn_sesiones = asegurar_tabla(ddb, TABLA_SESIONES)
+    asegurar_ttl(ddb, TABLA_SESIONES)
 
     paso("Rol IAM de la Lambda")
-    arn_rol, rol_nuevo = asegurar_rol(sesion.client("iam"), cuenta, args.kb_id, arn_tabla, arn_sugerencias)
+    arn_rol, rol_nuevo = asegurar_rol(sesion.client("iam"), cuenta, args.kb_id, arn_tabla, arn_sugerencias, arn_sesiones)
 
     paso(f"Función Lambda (modelo: {args.modelo})")
     variables = {"KB_ID": args.kb_id, "MODEL_ARN": MODELOS[args.modelo].format(region=REGION, cuenta=cuenta),
                  "TABLA_FEEDBACK": TABLA, "TABLA_SUGERENCIAS": TABLA_SUGERENCIAS, "BUCKET_SUGERENCIAS": BUCKET,
-                 "VOZ_POLLY": "Lupe", "MOTOR_POLLY": "neural"}
+                 "VOZ_POLLY": "Lupe", "MOTOR_POLLY": "neural", "TABLA_SESIONES": TABLA_SESIONES}
     lam = sesion.client("lambda")
+    token = token_twilio(lam)
+    if token:
+        variables["TWILIO_AUTH_TOKEN"] = token
     arn_lambda = asegurar_lambda(lam, arn_rol, variables, rol_nuevo)
 
     paso("API Gateway (HTTP API)")

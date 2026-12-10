@@ -4,7 +4,8 @@
 
 **Tomo** es un asistente que responde preguntas sobre los reglamentos de la ESPOL **usando solo los
 PDF oficiales**. Cada respuesta cita **documento, artículo y página**. Si algo no está en los
-reglamentos, lo dice y **no inventa**. Se le puede escribir o **llamar y hablarle**.
+reglamentos, lo dice y **no inventa**. **Un solo cerebro, cuatro canales:** la web, una llamada desde
+la web, **WhatsApp** y una **llamada telefónica** al +1 945 334 8330.
 
 Hoy conoce **4 reglamentos (269 artículos)**: Grado, Disciplina, Becas y ayudas económicas, y Acceso
 y nivelación.
@@ -41,21 +42,25 @@ La guía de los mentores nos da una base sólida. Encima de ella añadimos:
    citando se abre en pantalla en la página exacta**, así la respuesta hablada también se puede
    verificar. Dice frases de relleno si la búsqueda tarda, pregunta "¿sigues ahí?" tras un silencio,
    se puede interrumpir y silenciar, y la llamada queda guardada como una conversación con sus citas.
-6. **Memoria de conversación** con el `sessionId` de Bedrock, para preguntas como *"¿Y qué pasa si no
+6. **📱 WhatsApp, SMS y teléfono (Twilio).** El mismo cerebro responde en WhatsApp con la cita en
+   negrita y un enlace que abre el PDF en la página exacta; por teléfono contesta con la misma voz de
+   Polly. Cada petición se valida con la firma de Twilio, y la memoria de cada chat se guarda con un
+   HMAC del número (nunca el número) y expira sola a las 12 horas. Escribir "nuevo" reinicia el chat.
+7. **Memoria de conversación** con el `sessionId` de Bedrock, para preguntas como *"¿Y qué pasa si no
    termino en ese plazo?"*.
-7. **Biblioteca que crece con los estudiantes.** El botón **+** permite sugerir un reglamento (PDF o
+8. **Biblioteca que crece con los estudiantes.** El botón **+** permite sugerir un reglamento (PDF o
    enlace). Nunca entra directo a la Knowledge Base: queda *pendiente* en S3 y DynamoDB, y el equipo
    lo aprueba con `ingesta/revisar_sugerencias.py`, que lo divide, lo sube, crea la fuente de datos y
    sincroniza en un solo paso.
-8. **Tomo, una interfaz cuidada.** Mascota con estados animados (framer-motion), modo claro/oscuro,
+9. **Tomo, una interfaz cuidada.** Mascota con estados animados (framer-motion), modo claro/oscuro,
    historial con fijar, renombrar y borrar, personalización (carrera, nivel, estilo de respuesta),
    memoria local, dictado por voz, lectura en voz alta y atajos de teclado. Todo funciona en el
    celular. Sin cuentas: los datos quedan en el navegador.
-9. **Opiniones de los usuarios** (👍/👎 y "Reportar un error") guardadas en DynamoDB.
-10. **Modo demo.** El frontend funciona sin AWS, así que podemos trabajar la interfaz desde el día 1.
-11. **Infraestructura como código.** `backend/desplegar.py` (boto3) crea o actualiza todo; `backend/template.yaml`
+10. **Opiniones de los usuarios** (👍/👎 y "Reportar un error") guardadas en DynamoDB.
+11. **Modo demo.** El frontend funciona sin AWS, así que podemos trabajar la interfaz desde el día 1.
+12. **Infraestructura como código.** `backend/desplegar.py` (boto3) crea o actualiza todo; `backend/template.yaml`
     (AWS SAM) es la alternativa equivalente.
-12. **Pruebas.** 36 del backend, 8 de la ingesta, 2 de la evaluación y 15 del frontend. Ninguna
+13. **Pruebas.** 51 del backend, 8 de la ingesta, 2 de la evaluación y 15 del frontend. Ninguna
     necesita AWS.
 
 ## 📊 Resultados
@@ -84,6 +89,8 @@ Detalle: [`evaluacion/resultados/`](evaluacion/resultados/).
 ```mermaid
 flowchart LR
     U[👤 Estudiante] -->|escribe o habla| F[Frontend React<br/>AWS Amplify]
+    U -->|WhatsApp · SMS · teléfono| T[Twilio]
+    T -->|POST /twilio/*<br/>firmado| A
     F -->|POST /preguntar| A[API Gateway<br/>HTTP API]
     A --> L[Lambda Python<br/>boto3]
     L -->|retrieve_and_generate| KB[Bedrock<br/>Knowledge Base]
@@ -91,7 +98,7 @@ flowchart LR
     KB -->|redacta con citas| M[Claude Haiku 4.5<br/>plan B: Nova Lite]
     S3[(S3: un archivo<br/>por artículo + metadatos)] -->|Sync| KB
     L -->|en llamada: texto a voz| P[Amazon Polly<br/>voz neural]
-    L -->|/feedback · /sugerir| D[(DynamoDB)]
+    L -->|/feedback · /sugerir · memoria de chats| D[(DynamoDB)]
     L -->|PDF sugerido| PEN[(S3 pendientes/)]
 ```
 
@@ -110,6 +117,7 @@ CIAP/
 ├── backend/
 │   ├── app/lambda_function.py   # rutas /preguntar, /feedback, /sugerir, /voz, /salud
 │   ├── app/rag.py               # prompt, Bedrock, citas, charla breve y texto para voz
+│   ├── app/canal_twilio.py      # WhatsApp, SMS y llamada telefónica (TwiML, firma de Twilio)
 │   ├── tests/                   # python -m unittest (sin AWS)
 │   ├── desplegar.py             # despliega/actualiza todo con boto3 (el que usamos)
 │   └── template.yaml            # alternativa con AWS SAM
@@ -173,6 +181,7 @@ aws login --region us-east-1                      # con tu usuario IAM, nunca ro
 python backend/desplegar.py --kb-id 5JVKQP5UAU --modelo haiku-4-5 \
   --origen https://chat-reglamentos-grupo10-git.amplify.app,http://localhost:5173
 # crea o actualiza Lambda, API, DynamoDB y el rol (incluye el permiso de Polly)
+# El Auth Token de Twilio se lee de material/twilio.txt (TWILIO_AUTH_TOKEN=...), fuera de git
 # El frontend se publica solo en cada push a main (AWS Amplify conectado a GitHub, ver amplify.yml)
 ```
 
@@ -191,6 +200,8 @@ python evaluacion/evaluar.py --api https://XXXX.execute-api.us-east-1.amazonaws.
 | POST | `/voz` | `{ texto }` (máx. 600) | `{ audio }` (mp3 en base64, Amazon Polly) |
 | POST | `/feedback` | `{ util, pregunta, respuesta, sessionId?, comentario? }` | `{ ok, guardado }` |
 | POST | `/sugerir` | `{ nombre, enlace?, comentario?, pdf? (base64, máx. 4 MB) }` | `{ ok, id }` |
+| POST | `/twilio/whatsapp` | formulario de Twilio (WhatsApp o SMS), firmado | TwiML `<Message>` con respuesta, cita y enlace |
+| POST | `/twilio/voz` | formulario de Twilio (llamada), firmado | TwiML `<Say>` (Polly.Lupe) + `<Gather>` |
 | GET | `/salud` | — | `{ ok }` |
 
 Con `voz: true` (en una llamada) la respuesta es corta, sin viñetas, nombra el artículo en voz alta

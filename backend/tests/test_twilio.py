@@ -1,0 +1,180 @@
+"""Pruebas de WhatsApp, SMS y llamada por Twilio, sin AWS ni Twilio."""
+
+import base64
+import hashlib
+import hmac
+import json
+import os
+import sys
+import unittest
+from urllib.parse import urlencode
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "app"))
+os.environ.setdefault("KB_ID", "KBPRUEBA")
+os.environ.setdefault("MODEL_ARN", "arn:aws:bedrock:us-east-1::foundation-model/amazon.nova-lite-v1:0")
+
+import canal_twilio as ct  # noqa: E402
+import lambda_function as lf  # noqa: E402
+from test_lambda import RESULTADO_BEDROCK, ClienteFalso  # noqa: E402
+
+TOKEN = "token-de-prueba"
+HOST = "api.ejemplo.com"
+
+
+def firmar(url, params):
+    datos = url + "".join(f"{k}{params[k]}" for k in sorted(params))
+    return base64.b64encode(hmac.new(TOKEN.encode(), datos.encode(), hashlib.sha1).digest()).decode()
+
+
+def evento(ruta, params, consulta="", firma=None, base64_=True):
+    url = f"https://{HOST}{ruta}" + (f"?{consulta}" if consulta else "")
+    cuerpo = urlencode(params)
+    return {
+        "rawPath": ruta,
+        "rawQueryString": consulta,
+        "headers": {"Host": HOST, "X-Twilio-Signature": firma if firma is not None else firmar(url, params)},
+        "requestContext": {"http": {"method": "POST"}},
+        "body": base64.b64encode(cuerpo.encode()).decode() if base64_ else cuerpo,
+        "isBase64Encoded": base64_,
+    }
+
+
+class DynamoFalso:
+    def __init__(self):
+        self.items = {}
+
+    def get_item(self, TableName, Key):
+        item = self.items.get(Key["id"]["S"])
+        return {"Item": item} if item else {}
+
+    def put_item(self, TableName, Item):
+        self.items[Item["id"]["S"]] = Item
+
+    def delete_item(self, TableName, Key):
+        self.items.pop(Key["id"]["S"], None)
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        lf._clientes.clear()
+        os.environ.update(KB_ID="kb", MODEL_ARN="arn", TWILIO_AUTH_TOKEN=TOKEN, TABLA_SESIONES="sesiones")
+        self.ddb = DynamoFalso()
+        lf._clientes["dynamodb"] = self.ddb
+
+    def tearDown(self):
+        for k in ("TWILIO_AUTH_TOKEN", "TABLA_SESIONES"):
+            os.environ.pop(k, None)
+
+    def bedrock(self, *respuestas):
+        falso = ClienteFalso(list(respuestas))
+        lf._clientes["bedrock-agent-runtime"] = falso
+        return falso
+
+
+class WhatsApp(Base):
+    def test_responde_con_cita_y_enlace_a_la_pagina(self):
+        self.bedrock(RESULTADO_BEDROCK)
+        r = lf.lambda_handler(evento("/twilio/whatsapp", {"From": "whatsapp:+593991234567", "Body": "¿Requisitos?"}), None)
+        self.assertEqual(r["statusCode"], 200)
+        self.assertIn("text/xml", r["headers"]["Content-Type"])
+        self.assertIn("<Message>", r["body"])
+        self.assertIn("Según el Artículo 12", r["body"])
+        self.assertIn("📄 *Reglamento de Grado · Art. 12 · pág. 5*", r["body"])
+        self.assertIn("/reglamentos/reglamento-de-grado.pdf#page=5", r["body"])
+
+    def test_memoria_por_chat_sin_guardar_el_numero(self):
+        falso = self.bedrock(RESULTADO_BEDROCK, RESULTADO_BEDROCK)
+        params = {"From": "whatsapp:+593991234567", "Body": "¿Requisitos?"}
+        lf.lambda_handler(evento("/twilio/whatsapp", params), None)
+        self.assertNotIn("sessionId", falso.llamadas[0])
+        lf.lambda_handler(evento("/twilio/whatsapp", {**params, "Body": "¿Y si no cumplo?"}), None)
+        self.assertEqual(falso.llamadas[1]["sessionId"], "sesion-123")
+        self.assertNotIn("593991234567", json.dumps(self.ddb.items))
+
+    def test_reiniciar_borra_la_memoria(self):
+        self.bedrock(RESULTADO_BEDROCK)
+        params = {"From": "whatsapp:+593991234567", "Body": "¿Requisitos?"}
+        lf.lambda_handler(evento("/twilio/whatsapp", params), None)
+        r = lf.lambda_handler(evento("/twilio/whatsapp", {**params, "Body": "nuevo"}), None)
+        self.assertIn("empecemos de nuevo", r["body"])
+        self.assertEqual(self.ddb.items, {})
+
+    def test_sms_sin_formato_de_whatsapp(self):
+        self.bedrock(RESULTADO_BEDROCK)
+        r = lf.lambda_handler(evento("/twilio/whatsapp", {"From": "+15551234567", "Body": "¿Requisitos?"}), None)
+        self.assertNotIn("📄", r["body"])
+        self.assertIn("Reglamento de Grado · Art. 12 · pág. 5: https://", r["body"])
+
+    def test_sin_texto_pide_escribir(self):
+        r = lf.lambda_handler(evento("/twilio/whatsapp", {"From": "whatsapp:+1", "Body": "", "NumMedia": "1"}), None)
+        self.assertIn("solo leo mensajes de texto", r["body"])
+
+    def test_saludo_no_llama_a_bedrock(self):
+        falso = self.bedrock()
+        r = lf.lambda_handler(evento("/twilio/whatsapp", {"From": "whatsapp:+1", "Body": "hola"}), None)
+        self.assertIn("Soy Tomo", r["body"])
+        self.assertEqual(falso.llamadas, [])
+
+    def test_texto_escapado_en_xml(self):
+        cuerpo = {"respuesta": "Notas < 6 & > 4", "sinInformacion": False, "citas": []}
+        self.assertEqual(ct.escape(ct.mensaje_con_citas(cuerpo)), "Notas &lt; 6 &amp; &gt; 4")
+
+    def test_firma_invalida_o_sin_token(self):
+        params = {"From": "whatsapp:+1", "Body": "hola"}
+        self.assertEqual(lf.lambda_handler(evento("/twilio/whatsapp", params, firma="falsa"), None)["statusCode"], 403)
+        self.assertEqual(lf.lambda_handler(evento("/twilio/whatsapp", params, firma=""), None)["statusCode"], 403)
+        os.environ.pop("TWILIO_AUTH_TOKEN")
+        self.assertEqual(lf.lambda_handler(evento("/twilio/whatsapp", params), None)["statusCode"], 503)
+
+    def test_cuerpo_sin_base64(self):
+        self.bedrock(RESULTADO_BEDROCK)
+        r = lf.lambda_handler(evento("/twilio/whatsapp", {"From": "+1", "Body": "¿Requisitos?"}, base64_=False), None)
+        self.assertEqual(r["statusCode"], 200)
+
+    def test_mensaje_largo_se_corta(self):
+        cuerpo = {"respuesta": "palabra " * 400, "sinInformacion": False, "citas": [
+            {"titulo": "Reglamento de Grado de la ESPOL", "archivo": "reglamento-de-grado.pdf", "articulo": "12", "pagina": 5}]}
+        m = ct.mensaje_con_citas(cuerpo)
+        self.assertLessEqual(len(m), ct.MAX_MENSAJE)
+        self.assertIn("Reglamento de Grado · Art. 12", m)
+
+
+class Telefono(Base):
+    def test_contesta_y_escucha(self):
+        r = lf.lambda_handler(evento("/twilio/voz", {"CallSid": "CA1"}), None)
+        self.assertIn('<Gather input="speech" language="es-US"', r["body"])
+        self.assertIn("Polly.Lupe-Neural", r["body"])
+        self.assertIn("https://api.ejemplo.com/twilio/voz?s=&amp;n=0", r["body"])
+
+    def test_pregunta_hablada_responde_y_sigue_escuchando(self):
+        falso = self.bedrock(RESULTADO_BEDROCK)
+        r = lf.lambda_handler(evento("/twilio/voz", {"CallSid": "CA1", "SpeechResult": "Requisitos de grado"}, "s=&n=0"), None)
+        self.assertIn("Según el Artículo 12", r["body"])
+        self.assertIn("s=sesion-123", r["body"])
+        self.assertIn("¿Tienes otra pregunta?", r["body"])
+        prompt = falso.llamadas[0]["retrieveAndGenerateConfiguration"]["knowledgeBaseConfiguration"]["generationConfiguration"]["promptTemplate"]["textPromptTemplate"]
+        self.assertIn("llamada de voz", prompt)
+
+    def test_silencios_y_despedida(self):
+        r = lf.lambda_handler(evento("/twilio/voz", {"CallSid": "CA1"}, "s=&n=0"), None)
+        self.assertIn("No te escuché", r["body"])
+        r = lf.lambda_handler(evento("/twilio/voz", {"CallSid": "CA1"}, "s=&n=1"), None)
+        self.assertIn("<Hangup/>", r["body"])
+        r = lf.lambda_handler(evento("/twilio/voz", {"CallSid": "CA1", "SpeechResult": "No, gracias."}, "s=x&n=0"), None)
+        self.assertIn("<Hangup/>", r["body"])
+
+    def test_una_pregunta_que_empieza_con_no_no_cuelga(self):
+        for frase in ["No puedo pagar la matrícula, ¿qué hago?", "Nada de lo que estudié cuenta?"]:
+            self.assertIsNone(ct.DESPEDIDA.match(frase), frase)
+        for frase in ["No.", "no gracias", "Eso es todo", "Chao", "gracias, adiós"]:
+            self.assertIsNotNone(ct.DESPEDIDA.match(frase), frase)
+
+    def test_firma_cubre_la_consulta(self):
+        params = {"CallSid": "CA1", "SpeechResult": "hola"}
+        ev = evento("/twilio/voz", params, "s=a&n=0")
+        ev["rawQueryString"] = "s=otra&n=0"  # alguien cambia la sesión
+        self.assertEqual(lf.lambda_handler(ev, None)["statusCode"], 403)
+
+
+if __name__ == "__main__":
+    unittest.main()

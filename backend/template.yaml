@@ -20,6 +20,11 @@ Parameters:
     Type: String
     Default: Lupe
     Description: Voz neural de Amazon Polly para "Llamar a Tomo" (es-US)
+  TwilioAuthToken:
+    Type: String
+    NoEcho: true
+    Default: ""
+    Description: Auth Token de Twilio para validar /twilio/* (vacío = WhatsApp y teléfono desactivados)
   OrigenPermitido:
     Type: String
     Default: "*"
@@ -55,6 +60,20 @@ Resources:
         - AttributeName: id
           KeyType: HASH
 
+  TablaSesiones:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: id
+          KeyType: HASH
+      TimeToLiveSpecification:
+        AttributeName: expira
+        Enabled: true
+
   Api:
     Type: AWS::Serverless::HttpApi
     Properties:
@@ -81,11 +100,15 @@ Resources:
           BUCKET_SUGERENCIAS: !Ref BucketReglamentos
           VOZ_POLLY: !Ref VozPolly
           MOTOR_POLLY: neural
+          TABLA_SESIONES: !Ref TablaSesiones
+          TWILIO_AUTH_TOKEN: !Ref TwilioAuthToken
       Policies:
         - DynamoDBWritePolicy:
             TableName: !Ref TablaFeedback
         - DynamoDBWritePolicy:
             TableName: !Ref TablaSugerencias
+        - DynamoDBCrudPolicy:
+            TableName: !Ref TablaSesiones
         - Statement:
             - Sid: ConsultarKnowledgeBase
               Effect: Allow
@@ -123,6 +146,12 @@ Resources:
         Voz:
           Type: HttpApi
           Properties: { ApiId: !Ref Api, Path: /voz, Method: POST }
+        TwilioWhatsApp:
+          Type: HttpApi
+          Properties: { ApiId: !Ref Api, Path: /twilio/whatsapp, Method: POST }
+        TwilioVoz:
+          Type: HttpApi
+          Properties: { ApiId: !Ref Api, Path: /twilio/voz, Method: POST }
         Salud:
           Type: HttpApi
           Properties: { ApiId: !Ref Api, Path: /salud, Method: GET }

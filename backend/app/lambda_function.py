@@ -7,6 +7,8 @@ Rutas (API Gateway HTTP API, payload 2.0):
                    -> {"ok": true, "guardado": bool}
   POST /sugerir    {"nombre", "enlace"?, "comentario"?, "pdf"? (base64), "nombreArchivo"?}
                    -> {"ok": true, "id"}   (queda "pendiente" hasta que el equipo la revise)
+  POST /twilio/whatsapp  WhatsApp y SMS al número de Twilio (formulario firmado) -> TwiML
+  POST /twilio/voz       llamada telefónica al número de Twilio -> TwiML con Polly
   POST /voz        {"texto": str}  -> {"audio": base64 mp3}   (Amazon Polly, voz neural en español)
   GET  /salud      -> {"ok": true}
 
@@ -24,6 +26,8 @@ import os
 import re
 import time
 import uuid
+
+import canal_twilio
 
 from rag import (
     NUMERO_DE_RESULTADOS,
@@ -119,33 +123,28 @@ def voz(datos):
 
 # ---------------------------------------------------------------- /preguntar
 
-def preguntar(datos):
-    pregunta = str(datos.get("pregunta", "")).strip()
-    session_id = datos.get("sessionId") or None
-    en_llamada = datos.get("voz") is True
-    if not pregunta:
-        return responder(400, {"error": "Falta la pregunta."})
-    if len(pregunta) > MAX_PREGUNTA:
-        return responder(400, {"error": f"La pregunta supera los {MAX_PREGUNTA} caracteres."})
+class ErrorConsulta(Exception):
+    """Bedrock no pudo responder (ni reintentando sin sesión)."""
 
+
+def consultar(pregunta, session_id=None, perfil=None, voz=False, canal="web"):
+    """El cerebro de Tomo, igual para todos los canales (web, llamada web, WhatsApp, SMS,
+    teléfono): charla breve o Knowledge Base, con citas de respaldo si hacen falta."""
     charla = charla_breve(pregunta)
     if charla:
-        log("charla", pregunta=pregunta[:60], voz=en_llamada)
-        cuerpo = {
+        log("charla", pregunta=pregunta[:60], voz=voz, canal=canal)
+        return {
             "respuesta": charla,
             "sinInformacion": False,
             "segmentos": [{"texto": charla, "fuentes": []}],
             "citas": [],
             "sessionId": session_id,
         }
-        if en_llamada:
-            cuerpo["audio"] = sintetizar(charla)
-        return responder(200, cuerpo)
 
     parametros = {
         "input": {"text": pregunta},
         "retrieveAndGenerateConfiguration": configuracion_rag(
-            os.environ["KB_ID"], os.environ["MODEL_ARN"], datos.get("perfil"), voz=en_llamada
+            os.environ["KB_ID"], os.environ["MODEL_ARN"], perfil, voz=voz
         ),
     }
     if session_id:
@@ -158,14 +157,14 @@ def preguntar(datos):
     except ClientError as error:
         log("error_bedrock", detalle=str(error), conSesion=bool(session_id))
         if not session_id:
-            return responder(502, {"error": "No se pudo procesar la pregunta. Intenta de nuevo."})
+            raise ErrorConsulta() from error
         # La sesión pudo haber expirado: se repite como conversación nueva.
         parametros.pop("sessionId")
         try:
             resultado = bedrock.retrieve_and_generate(**parametros)
         except ClientError as error2:
             log("error_bedrock", detalle=str(error2), reintento=True)
-            return responder(502, {"error": "No se pudo procesar la pregunta. Intenta de nuevo."})
+            raise ErrorConsulta() from error2
 
     cuerpo = armar_respuesta(resultado)
     respaldo = False
@@ -187,8 +186,25 @@ def preguntar(datos):
         citas=len(cuerpo["citas"]),
         sinInformacion=cuerpo["sinInformacion"],
         citasDeRespaldo=respaldo,
-        voz=en_llamada,
+        voz=voz,
+        canal=canal,
     )
+    return cuerpo
+
+
+def preguntar(datos):
+    pregunta = str(datos.get("pregunta", "")).strip()
+    session_id = datos.get("sessionId") or None
+    en_llamada = datos.get("voz") is True
+    if not pregunta:
+        return responder(400, {"error": "Falta la pregunta."})
+    if len(pregunta) > MAX_PREGUNTA:
+        return responder(400, {"error": f"La pregunta supera los {MAX_PREGUNTA} caracteres."})
+    try:
+        cuerpo = consultar(pregunta, session_id, datos.get("perfil"), voz=en_llamada,
+                           canal="llamada-web" if en_llamada else "web")
+    except ErrorConsulta:
+        return responder(502, {"error": "No se pudo procesar la pregunta. Intenta de nuevo."})
     if en_llamada:
         cuerpo["audio"] = sintetizar(cuerpo["respuesta"])
     return responder(200, cuerpo)
@@ -299,6 +315,12 @@ def lambda_handler(event, context):
 
     if metodo != "POST":
         return responder(405, {"error": "Método no permitido."})
+
+    # Twilio manda formularios firmados, no JSON.
+    if ruta.endswith("/twilio/whatsapp"):
+        return canal_twilio.whatsapp(event, consultar, cliente, ErrorConsulta, log)
+    if ruta.endswith("/twilio/voz"):
+        return canal_twilio.llamada(event, consultar, ErrorConsulta, log)
 
     try:
         datos = leer_cuerpo(event)
