@@ -1,0 +1,57 @@
+# ✅ Pendientes antes de la entrega
+
+> **Entrega: domingo 13 de diciembre de 2026, 23:59.** Presentación ante jurado: un día entre el 14 y el 18.
+> Actualizado: jueves 10 de diciembre. Marquen cada casilla al terminar y pongan su nombre en "Quién".
+
+## 🔴 Obligatorio para la entrega
+
+| ✔ | Tarea | Quién | Detalle |
+|---|---|---|---|
+| ☐ | **Video de 3 a 5 minutos** | | Guion sugerido abajo. Grabar sobre la página en vivo, no en modo demo. |
+| ☐ | **Revisar las diapositivas** | | [Figma Slides](https://www.figma.com/slides/qYsRb17nv6xCdyDkTQPn1Z) · 12 diapositivas. Ver "Ajustes a las diapositivas" abajo. |
+| ☐ | **Ensayo de la presentación** | | Cronometrar: 3 a 5 minutos + preguntas. Repartir quién presenta cada parte. |
+| ☐ | **Presupuesto de USD 10 con alertas al 50, 75 y 100 %** | | Falta el correo de cada integrante para las alertas. Se crea con la CLI en 1 minuto. |
+| ☐ | **README final** | | Ya actualizado (Tomo, 4 reglamentos, voz, 25/26). Falta poner los **roles** del equipo (dos dicen "por decidir"). |
+
+## 🟡 Técnico (lo hace quien tenga la sesión de AWS)
+
+| ✔ | Tarea | Detalle |
+|---|---|---|
+| ☑ | `aws login --region us-east-1` | Hecho el 10-dic (dura unas horas; repetir si vence). |
+| ☑ | **Desplegar "Llamar a Tomo"** | `python backend/desplegar.py --kb-id 5JVKQP5UAU --modelo haiku-4-5 --origen https://chat-reglamentos-grupo10-git.amplify.app,http://localhost:5173`. Agrega la ruta `POST /voz` y el permiso de Polly. |
+| ☐ | **Probar la llamada con micrófono real** | En Chrome o Edge (Firefox no tiene reconocimiento de voz). Preguntar algo de Becas y ver que la fuente se abra mientras habla. |
+| ☑ | **Volver a subir Disciplina, Becas y Admisión** | Se corrigió la división por artículos (los títulos de capítulo con número romano se colaban en el artículo anterior, por ejemplo "CAPITULO XVI…" al final del Art. 35 de Becas). Sync de `ingesta/salida/reglamento-de-{disciplina,becas,admision}` a S3 con `--delete` y una ingesta a la vez: `VIFKYMWF02`, `NOIRYHDU6F`, `YJITMO7VF8`. |
+| ☑ | **Repetir la evaluación** | 10-dic: sigue en 25/26 y 0/6 alucinaciones (la falla ahora es la #10). El README y la diapositiva 7 siguen siendo correctos. |
+| ☑ | **Subir los cambios a GitHub** (push a `main`) | Tema negro, Biblioteca plegable, corrección de la división, "Llamar a Tomo", README, plantilla SAM. Amplify publica solo. |
+| ☐ | Actualizar `docs/CONTEXTO.md` | Las secciones 6 y 7 (estado y plan) quedaron viejas. |
+
+## ⚪ Equipo (no es código, pero se califica)
+
+| ✔ | Tarea | Detalle |
+|---|---|---|
+| ☐ | Avances en el grupo de WhatsApp | La participación individual en el chat se califica. Cada uno debería contar qué hizo. |
+| ☐ | Reunión semanal con los mentores | Mostrar la llamada y la Biblioteca; preguntar si el cambio de Haiku 5.5 a 4.5 y Amplify en us-east-2 les parece bien. |
+| ☐ | MFA y un usuario IAM por integrante | Confirmar que nadie usa root. |
+| ☐ | **Después de la evaluación: borrar los recursos de AWS** | `docs/DESPLIEGUE.md`, paso 9. |
+
+---
+
+## 🎬 Guion sugerido para el video (≈ 4 min)
+
+| Tiempo | Qué se ve | Qué se dice |
+|---|---|---|
+| 0:00–0:30 | Un PDF de 40 páginas, buscando con Ctrl+F | El problema: los reglamentos son largos y una respuesta inventada puede costarte una materia o una beca. |
+| 0:30–1:15 | Pregunta escrita: "¿Qué pasa si repruebo una materia por tercera vez?" → `[1]` → panel con el artículo → "Abrir el PDF en la página" | Tomo responde solo con los PDF oficiales y cita documento, artículo y página. |
+| 1:15–1:40 | Pregunta trampa: "¿Cuánto cuesta el parqueadero?" | Si no está en los reglamentos, lo dice. 0 de 6 alucinaciones en las pruebas. |
+| 1:40–2:40 | **Llamar a Tomo**: preguntar en voz alta algo de Becas | Lo que nos hace distintos: mientras Tomo habla, el artículo que cita se abre en pantalla. |
+| 2:40–3:20 | Diagrama de arquitectura | Amplify → API Gateway → Lambda → Bedrock Knowledge Base (S3 Vectors, Titan V2) + Claude Haiku 4.5 + Polly. Todo serverless, pago por uso. |
+| 3:20–3:45 | Tabla de resultados | 25 de 26 preguntas correctas con la cita exacta. |
+| 3:45–4:00 | Equipo y URL | Grupo 10 y el enlace a la página. |
+
+## 🖼️ Ajustes a las diapositivas
+
+- **Diapositivas 5 y 8** muestran Polly y "Llamar a Tomo" como funciones hechas: confirmar después de desplegarla.
+- **Diapositiva 9** dice "presupuesto de USD 10 con alertas": crearlo antes de presentar.
+- **Diapositiva 11** no tiene roles; agregarlos cuando se decidan.
+- **Diapositiva 7** (25/26): actualizar si la nueva evaluación cambia el número.
+- Faltan notas del orador; opcional: un código QR a la página en la portada o el cierre.

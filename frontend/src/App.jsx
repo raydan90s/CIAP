@@ -12,6 +12,7 @@ import BarraLateral from './components/BarraLateral.jsx'
 import Bienvenida from './components/Bienvenida.jsx'
 import Compositor from './components/Compositor.jsx'
 import Configuracion from './components/Configuracion.jsx'
+import Llamada from './components/Llamada.jsx'
 import Mensaje from './components/Mensaje.jsx'
 import PanelFuente from './components/PanelFuente.jsx'
 import Tomo from './components/Tomo.jsx'
@@ -46,6 +47,7 @@ export default function App() {
   const [cajon, setCajon] = useState(false)
   const [config, setConfig] = useState(null) // pestaña abierta o null
   const [ayuda, setAyuda] = useState(null) // sección abierta o null
+  const [llamada, setLlamada] = useState(false)
   const compositor = useRef(null)
   const finRef = useRef(null)
 
@@ -61,22 +63,24 @@ export default function App() {
 
   const cita = seleccion && mensajes.find((m) => m.id === seleccion.mensajeId)?.citas?.find((c) => c.id === seleccion.fuenteId)
 
+  // En una llamada ({ voz: true }) devuelve la respuesta (con su audio) para que Tomo la diga;
+  // el audio no se guarda en el historial.
   const enviar = useCallback(
-    async (texto) => {
+    async (texto, { voz = false } = {}) => {
       const pregunta = texto.trim()
-      if (!pregunta || ocupado) return
+      if (!pregunta || ocupado) return null
       callar()
       const idUsuario = nuevoId()
       const idAsistente = nuevoId()
       setMensajes((ms) => [
         ...ms,
-        { id: idUsuario, rol: 'usuario', texto: pregunta },
+        { id: idUsuario, rol: 'usuario', texto: pregunta, ...(voz && { voz: true }) },
         { id: idAsistente, rol: 'asistente', estado: 'cargando', pregunta, usuarioId: idUsuario },
       ])
       setOcupado(true)
       const inicio = performance.now()
       try {
-        const r = await preguntar(pregunta, sessionId, perfilParaApi(prefs))
+        const { audio, ...r } = await preguntar(pregunta, sessionId, perfilParaApi(prefs), { voz })
         const ms = Math.round(performance.now() - inicio)
         setSessionId(r.sessionId || null)
         setMensajes((lista) => lista.map((m) => (m.id === idAsistente ? { ...m, ...r, ms, estado: 'listo' } : m)))
@@ -85,6 +89,7 @@ export default function App() {
           sinInformacion: Boolean(r.sinInformacion),
           documentos: [...new Set((r.citas || []).map((c) => nombreCorto(c.documento, c.titulo)))],
         })
+        if (voz) return { ...r, audio, id: idAsistente }
         if (prefs.vozAlta && puedeLeer && r.respuesta) leerEnVozAlta(r.respuesta)
       } catch (e) {
         setMensajes((lista) => lista.map((m) => (m.id === idAsistente ? { ...m, estado: 'error', error: e.message } : m)))
@@ -116,6 +121,12 @@ export default function App() {
     }
   }
 
+  const colgar = useCallback(() => {
+    setLlamada(false)
+    registrar({ tipo: 'llamada' })
+    requestAnimationFrame(() => compositor.current?.enfocar())
+  }, [])
+
   const nuevaConversacion = useCallback(() => {
     callar()
     setMensajes([])
@@ -144,7 +155,7 @@ export default function App() {
   // Atajos: "/" para escribir, Ctrl+Shift+O nueva conversación, Esc cierra paneles.
   useEffect(() => {
     const tecla = (e) => {
-      if (config || ayuda) return
+      if (config || ayuda || llamada) return
       if (e.key === '/' && !escribiendo(document.activeElement)) {
         e.preventDefault()
         compositor.current?.enfocar()
@@ -158,7 +169,7 @@ export default function App() {
     }
     window.addEventListener('keydown', tecla)
     return () => window.removeEventListener('keydown', tecla)
-  }, [config, ayuda, nuevaConversacion])
+  }, [config, ayuda, llamada, nuevaConversacion])
 
   const barra = (
     <BarraLateral
@@ -192,7 +203,7 @@ export default function App() {
       <AnimatePresence>
         {!escritorio && cajon && (
           <motion.div className="fixed inset-0 z-40" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-            <div className="absolute inset-0 bg-[#111C33]/35" onClick={() => setCajon(false)} />
+            <div className="absolute inset-0 bg-black/40" onClick={() => setCajon(false)} />
             <motion.div
               className="absolute inset-y-0 left-0 shadow-composer"
               initial={{ x: '-100%' }}
@@ -227,6 +238,17 @@ export default function App() {
           </p>
         )}
 
+        <AnimatePresence>
+          {llamada && (
+            <Llamada
+              onColgar={colgar}
+              onPreguntar={(texto) => enviar(texto, { voz: true })}
+              onFuente={(mensajeId, fuenteId) => setSeleccion({ mensajeId, fuenteId })}
+              abrirFuenteSola={escritorio}
+            />
+          )}
+        </AnimatePresence>
+
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
           <div
             className={`mx-auto flex w-full max-w-[45rem] flex-col gap-7 px-4 sm:px-6 ${
@@ -258,6 +280,10 @@ export default function App() {
             <Compositor
               ref={compositor}
               onEnviar={enviar}
+              onLlamar={() => {
+                callar()
+                setLlamada(true)
+              }}
               ocupado={ocupado}
               placeholder={mensajes.length ? 'Pregunta otra cosa…' : escritorio ? 'Escribe tu pregunta sobre el reglamento…' : 'Escribe tu pregunta…'}
             />

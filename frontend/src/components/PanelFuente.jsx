@@ -50,7 +50,7 @@ export default function PanelFuente({ cita, onCerrar, movil }) {
       <AnimatePresence>
         {cita && (
           <motion.div className="fixed inset-0 z-40" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-            <div className="absolute inset-0 bg-[#111C33]/35" onClick={onCerrar} />
+            <div className="absolute inset-0 bg-black/40" onClick={onCerrar} />
             <motion.div
               role="dialog"
               aria-label={`Fuente ${cita.id}`}

@@ -27,9 +27,16 @@ async function post(ruta, datos, ms = 35000) {
   }
 }
 
-export function preguntar(pregunta, sessionId, perfil) {
+/** Con { voz: true } (en una llamada) la respuesta es corta y trae "audio" (mp3 en base64). */
+export function preguntar(pregunta, sessionId, perfil, { voz = false } = {}) {
   if (modoDemo) return respuestaDemo(pregunta, sessionId)
-  return post('/preguntar', { pregunta, sessionId, perfil })
+  return post('/preguntar', voz ? { pregunta, sessionId, perfil, voz } : { pregunta, sessionId, perfil })
+}
+
+/** Frase fija dicha con la voz de Tomo (Amazon Polly). Sin servidor, el navegador la lee. */
+export async function hablar(texto) {
+  if (modoDemo) return { audio: null }
+  return post('/voz', { texto }, 10000)
 }
 
 export async function enviarOpinion(datos) {

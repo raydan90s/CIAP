@@ -7,7 +7,11 @@ Rutas (API Gateway HTTP API, payload 2.0):
                    -> {"ok": true, "guardado": bool}
   POST /sugerir    {"nombre", "enlace"?, "comentario"?, "pdf"? (base64), "nombreArchivo"?}
                    -> {"ok": true, "id"}   (queda "pendiente" hasta que el equipo la revise)
+  POST /voz        {"texto": str}  -> {"audio": base64 mp3}   (Amazon Polly, voz neural en español)
   GET  /salud      -> {"ok": true}
+
+"Llamar a Tomo": /preguntar con "voz": true pide una respuesta corta para escuchar y la
+devuelve también como audio ("audio": base64 mp3), en la misma llamada para no sumar latencia.
 
 Si el evento no trae ruta (por ejemplo, el evento de prueba de la consola
 de Lambda con solo "body"), se trata como POST /preguntar.
@@ -29,6 +33,7 @@ from rag import (
     completar_citas,
     configuracion_rag,
     necesita_citas_de_respaldo,
+    texto_para_voz,
 )
 
 try:  # boto3/botocore vienen incluidos en el runtime de Lambda.
@@ -75,11 +80,49 @@ def log(evento, **campos):
     print(json.dumps({"evento": evento, **campos}, ensure_ascii=False, default=str))
 
 
+# ---------------------------------------------------------------------- voz
+# Amazon Polly, voz neural latinoamericana. Se puede cambiar sin tocar código con las
+# variables VOZ_POLLY y MOTOR_POLLY.
+MAX_TEXTO_VOZ = 600
+
+
+def sintetizar(texto):
+    """Texto -> mp3 en base64. None si Polly falla: el navegador lee con su propia voz."""
+    texto = texto_para_voz(texto)
+    if not texto:
+        return None
+    try:
+        r = cliente("polly").synthesize_speech(
+            Text=texto,
+            OutputFormat="mp3",
+            VoiceId=os.environ.get("VOZ_POLLY", "Lupe"),
+            Engine=os.environ.get("MOTOR_POLLY", "neural"),
+            LanguageCode="es-US",
+        )
+        return base64.b64encode(r["AudioStream"].read()).decode("ascii")
+    except (ClientError, KeyError) as error:
+        log("error_polly", detalle=str(error))
+        return None
+
+
+def voz(datos):
+    texto = str(datos.get("texto", "")).strip()
+    if not texto:
+        return responder(400, {"error": "Falta el texto."})
+    if len(texto) > MAX_TEXTO_VOZ:
+        return responder(400, {"error": f"El texto supera los {MAX_TEXTO_VOZ} caracteres."})
+    audio = sintetizar(texto)
+    if not audio:
+        return responder(502, {"error": "No se pudo generar la voz."})
+    return responder(200, {"audio": audio})
+
+
 # ---------------------------------------------------------------- /preguntar
 
 def preguntar(datos):
     pregunta = str(datos.get("pregunta", "")).strip()
     session_id = datos.get("sessionId") or None
+    en_llamada = datos.get("voz") is True
     if not pregunta:
         return responder(400, {"error": "Falta la pregunta."})
     if len(pregunta) > MAX_PREGUNTA:
@@ -87,19 +130,22 @@ def preguntar(datos):
 
     charla = charla_breve(pregunta)
     if charla:
-        log("charla", pregunta=pregunta[:60])
-        return responder(200, {
+        log("charla", pregunta=pregunta[:60], voz=en_llamada)
+        cuerpo = {
             "respuesta": charla,
             "sinInformacion": False,
             "segmentos": [{"texto": charla, "fuentes": []}],
             "citas": [],
             "sessionId": session_id,
-        })
+        }
+        if en_llamada:
+            cuerpo["audio"] = sintetizar(charla)
+        return responder(200, cuerpo)
 
     parametros = {
         "input": {"text": pregunta},
         "retrieveAndGenerateConfiguration": configuracion_rag(
-            os.environ["KB_ID"], os.environ["MODEL_ARN"], datos.get("perfil")
+            os.environ["KB_ID"], os.environ["MODEL_ARN"], datos.get("perfil"), voz=en_llamada
         ),
     }
     if session_id:
@@ -141,7 +187,10 @@ def preguntar(datos):
         citas=len(cuerpo["citas"]),
         sinInformacion=cuerpo["sinInformacion"],
         citasDeRespaldo=respaldo,
+        voz=en_llamada,
     )
+    if en_llamada:
+        cuerpo["audio"] = sintetizar(cuerpo["respuesta"])
     return responder(200, cuerpo)
 
 
@@ -260,6 +309,8 @@ def lambda_handler(event, context):
         return feedback(datos)
     if ruta.endswith("/sugerir"):
         return sugerir(datos)
+    if ruta.endswith("/voz"):
+        return voz(datos)
     if ruta.endswith("/preguntar"):
         return preguntar(datos)
     return responder(404, {"error": "Ruta no encontrada."})

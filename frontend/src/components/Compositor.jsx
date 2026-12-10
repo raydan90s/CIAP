@@ -1,16 +1,17 @@
 import { forwardRef, useImperativeHandle, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { ArrowUp, Mic } from 'lucide-react'
+import { ArrowUp, Mic, Phone } from 'lucide-react'
 import { REGLAMENTOS } from '../lib/reglamentos.js'
 import { dictar, puedeDictar } from '../lib/voz.js'
+import { puedeLlamar } from '../lib/llamada.js'
 
 const MAX = 1000
 
 /**
- * La única acción primaria de la pantalla (Hick): enviar, en navy. Enviar mide 48 px y el
+ * La única acción primaria de la pantalla (Hick): enviar, en negro. Enviar mide 48 px y el
  * micrófono 44 px (Fitts). En el celular quedan bajo el pulgar.
  */
-const Compositor = forwardRef(function Compositor({ onEnviar, ocupado, placeholder, pista = true }, ref) {
+const Compositor = forwardRef(function Compositor({ onEnviar, onLlamar, ocupado, placeholder, pista = true }, ref) {
   const [texto, setTexto] = useState('')
   const [escuchando, setEscuchando] = useState(false)
   const area = useRef(null)
@@ -91,6 +92,21 @@ const Compositor = forwardRef(function Compositor({ onEnviar, ocupado, placehold
               )}
             </AnimatePresence>
             <Mic size={20} />
+          </button>
+        )}
+        {puedeLlamar && onLlamar && !texto.trim() && (
+          <button
+            type="button"
+            onClick={() => {
+              detener.current?.()
+              onLlamar()
+            }}
+            disabled={ocupado}
+            aria-label="Llamar a Tomo"
+            title="Llamar a Tomo: pregunta hablando"
+            className="grid size-11 shrink-0 place-items-center rounded-full text-tinta-2 transition-colors hover:bg-hilo hover:text-tinta disabled:opacity-40"
+          >
+            <Phone size={19} />
           </button>
         )}
         <motion.button

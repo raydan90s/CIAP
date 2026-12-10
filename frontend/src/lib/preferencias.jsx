@@ -65,7 +65,7 @@ export function PreferenciasProvider({ children }) {
     raiz.dataset.tema = tema
     if (prefs.letra === 'grande') raiz.dataset.letra = 'grande'
     else delete raiz.dataset.letra
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', tema === 'oscuro' ? '#0B1220' : '#F4F6FA')
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', tema === 'oscuro' ? '#000000' : '#F7F7F7')
   }, [prefs, sistemaOscuro])
 
   const cambiar = useCallback((parcial) => setPrefs((p) => ({ ...p, ...parcial })), [])

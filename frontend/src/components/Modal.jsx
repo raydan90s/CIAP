@@ -33,7 +33,7 @@ export default function Modal({ abierto, onCerrar, etiqueta, className = '', chi
           exit={{ opacity: 0 }}
           transition={{ duration: 0.18 }}
         >
-          <div className="absolute inset-0 bg-[#111C33]/35 backdrop-blur-[2px]" onClick={onCerrar} />
+          <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" onClick={onCerrar} />
           <motion.div
             ref={caja}
             role="dialog"

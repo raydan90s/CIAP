@@ -4,34 +4,36 @@
 
 /* Valores en "R G B" para poder usar opacidad (bg-primario/90). Claro = Figma "Tomo · Color". */
 :root {
-  --fondo: 244 246 250;
+  /* Neutros puros, sin tinte azul: el único color de marca es Tomo. */
+  --fondo: 247 247 247;
   --superficie: 255 255 255;
-  --hilo: 235 240 247;
-  --linea: 220 227 236;
-  --tinta: 15 23 42;
-  --tinta-2: 51 65 85;
-  --tinta-3: 100 116 139;
-  --primario: 27 42 74;
-  --primario-hover: 17 28 51;
-  --sobre-primario: 248 250 252;
-  --acento: 27 42 74;
-  --peligro: 180 35 24;
+  --hilo: 240 240 240;
+  --linea: 228 228 228;
+  --tinta: 10 10 10;
+  --tinta-2: 64 64 64;
+  --tinta-3: 115 115 115;
+  --primario: 23 23 23;
+  --primario-hover: 0 0 0;
+  --sobre-primario: 250 250 250;
+  --acento: 23 23 23;
+  --peligro: 185 28 28;
   color-scheme: light;
 }
 
 [data-tema='oscuro'] {
-  --fondo: 11 18 32;
-  --superficie: 17 26 44;
-  --hilo: 26 37 60;
-  --linea: 38 51 76;
-  --tinta: 232 237 245;
-  --tinta-2: 182 194 212;
-  --tinta-3: 130 145 168;
-  --primario: 54 80 132;
-  --primario-hover: 66 96 156;
-  --sobre-primario: 248 250 252;
-  --acento: 169 191 234;
-  --peligro: 249 112 102;
+  /* Negro de verdad (no azul marino): fondo negro, superficies en grises neutros. */
+  --fondo: 0 0 0;
+  --superficie: 20 20 20;
+  --hilo: 32 32 32;
+  --linea: 44 44 44;
+  --tinta: 242 242 242;
+  --tinta-2: 190 190 190;
+  --tinta-3: 138 138 138;
+  --primario: 48 48 48;
+  --primario-hover: 64 64 64;
+  --sobre-primario: 250 250 250;
+  --acento: 242 242 242;
+  --peligro: 248 113 113;
   color-scheme: dark;
 }
 
@@ -70,5 +72,5 @@
 /* Tomo es un libro azul marino: en modo oscuro se perdería contra el fondo, así que lleva un
    contorno claro muy fino que respeta su silueta. */
 [data-tema='oscuro'] .tomo {
-  filter: drop-shadow(0 0 0.6px rgb(226 232 240 / 0.9)) drop-shadow(0 0 10px rgb(169 191 234 / 0.18));
+  filter: drop-shadow(0 0 0.6px rgb(226 232 240 / 0.9)) drop-shadow(0 0 10px rgb(255 255 255 / 0.12));
 }

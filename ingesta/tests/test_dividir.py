@@ -88,6 +88,12 @@ class Dividir(unittest.TestCase):
         self.assertEqual(a29["lineas"], ["Artículo 29.- Pérdida de carrera."])
         self.assertEqual(a30["seccion"], "Desarrollo de las actividades académicas")
 
+    def test_capitulo_con_numero_romano(self):
+        texto = "Art. 35- Las becas se perderán.\nCAPITULO XVI  \nAYUDAS ECONÓMICAS PARA AYUDANTES\nArt. 36.- Los ayudantes."
+        a35, a36 = d.dividir([(1, texto)])
+        self.assertEqual(a35["lineas"], ["Art. 35- Las becas se perderán."])
+        self.assertEqual(a36["seccion"], "Ayudas económicas para ayudantes")
+
     def test_referencia_a_articulo_anterior_no_corta(self):
         texto = "Artículo 4.- Texto.\nArtículo 2.- citado como referencia.\nArtículo 5.- Otro."
         unidades = d.dividir([(1, texto)])

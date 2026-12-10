@@ -329,3 +329,74 @@ class Sugerencias(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PollyFalso:
+    def __init__(self, falla=False):
+        self.falla, self.llamadas = falla, []
+
+    def synthesize_speech(self, **parametros):
+        self.llamadas.append(parametros)
+        if self.falla:
+            raise lf.ClientError({"Error": {"Code": "AccessDenied", "Message": "sin permiso"}}, "SynthesizeSpeech")
+        import io
+        return {"AudioStream": io.BytesIO(b"ID3audio")}
+
+
+class Voz(unittest.TestCase):
+    def setUp(self):
+        lf._clientes.clear()
+        os.environ.update(KB_ID="kb", MODEL_ARN="arn")
+
+    def test_texto_para_voz(self):
+        from rag import texto_para_voz
+        t = texto_para_voz("Según el **Art. 35** [1]:\n- Pierdes la beca.\n- Pág. 10 del reglamento\nN° 5 y 50%")
+        self.assertNotIn("*", t)
+        self.assertNotIn("[1]", t)
+        self.assertNotIn("- ", t)
+        self.assertIn("artículo 35", t)
+        self.assertIn("página 10 del reglamento.", t)
+        self.assertIn("número 5", t)
+        self.assertIn("50 por ciento", t)
+        self.assertIn("no 3 materias", texto_para_voz("Puedes tomar no 3 materias"))
+
+    def test_texto_largo_se_corta_en_una_frase(self):
+        from rag import texto_para_voz
+        t = texto_para_voz("Una frase corta. " * 200, maximo=100)
+        self.assertLessEqual(len(t), 100)
+        self.assertTrue(t.endswith("."))
+
+    def test_prompt_de_voz(self):
+        from rag import INSTRUCCIONES_VOZ, configuracion_rag
+        c = configuracion_rag("kb", "arn", None, voz=True)["knowledgeBaseConfiguration"]["generationConfiguration"]
+        self.assertIn(INSTRUCCIONES_VOZ, c["promptTemplate"]["textPromptTemplate"])
+        self.assertEqual(c["inferenceConfig"]["textInferenceConfig"]["maxTokens"], 400)
+        self.assertNotIn(INSTRUCCIONES_VOZ, prompt_con_perfil(None))
+
+    def test_preguntar_en_llamada_devuelve_audio(self):
+        bedrock, polly = ClienteFalso([RESULTADO_BEDROCK]), PollyFalso()
+        lf._clientes.update({"bedrock-agent-runtime": bedrock, "polly": polly})
+        r = json.loads(lf.lambda_handler(evento("/preguntar", {"pregunta": "¿Requisitos?", "voz": True}), None)["body"])
+        self.assertEqual(r["audio"], "SUQzYXVkaW8=")
+        self.assertEqual(len(r["citas"]), 2)
+        self.assertIn("llamada de voz", bedrock.llamadas[0]["retrieveAndGenerateConfiguration"]["knowledgeBaseConfiguration"]["generationConfiguration"]["promptTemplate"]["textPromptTemplate"])
+        self.assertEqual(polly.llamadas[0]["Engine"], "neural")
+
+    def test_sin_voz_no_llama_a_polly(self):
+        polly = PollyFalso()
+        lf._clientes.update({"bedrock-agent-runtime": ClienteFalso([RESULTADO_BEDROCK]), "polly": polly})
+        r = json.loads(lf.lambda_handler(evento("/preguntar", {"pregunta": "¿Requisitos?"}), None)["body"])
+        self.assertNotIn("audio", r)
+        self.assertEqual(polly.llamadas, [])
+
+    def test_si_polly_falla_la_respuesta_igual_llega(self):
+        lf._clientes.update({"bedrock-agent-runtime": ClienteFalso([RESULTADO_BEDROCK]), "polly": PollyFalso(falla=True)})
+        r = lf.lambda_handler(evento("/preguntar", {"pregunta": "¿Requisitos?", "voz": True}), None)
+        self.assertEqual(r["statusCode"], 200)
+        self.assertIsNone(json.loads(r["body"])["audio"])
+
+    def test_ruta_voz(self):
+        lf._clientes["polly"] = PollyFalso()
+        self.assertEqual(lf.lambda_handler(evento("/voz", {"texto": "Hola, soy Tomo."}), None)["statusCode"], 200)
+        self.assertEqual(lf.lambda_handler(evento("/voz", {"texto": ""}), None)["statusCode"], 400)
+        self.assertEqual(lf.lambda_handler(evento("/voz", {"texto": "a" * 601}), None)["statusCode"], 400)

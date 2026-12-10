@@ -1,6 +1,6 @@
 # Resultados de la evaluación
 
-Fecha: 2026-12-06 22:39
+Fecha: 2026-12-10 15:21
 
 **25/26 aprobadas (96 %)**
 
@@ -24,10 +24,10 @@ Alucinaciones en preguntas trampa: **0/6**
 | 7 | normal | ¿Las prácticas preprofesionales son obligatorias para obtener el título? | reglamento-de-grado art. 54 pág. 16 | ✅ |
 | 8 | normal | ¿Cuántas horas de ayudantía de investigación equivalen a un crédito de prácticas? | reglamento-de-grado art. 57 pág. 17 | ✅ |
 | 9 | normal | ¿Cuántas horas de ayudantía puedo tener en un término académico? | reglamento-de-grado art. 65 pág. 19; reglamento-de-becas art. 40 pág. 11 | ✅ |
-| 10 | normal | ¿Qué necesito para matricularme en la materia integradora? | reglamento-de-grado art. 24 pág. 7; reglamento-de-grado art. 67 pág. 19 | ✅ |
+| 10 | normal | ¿Qué necesito para matricularme en la materia integradora? | reglamento-de-grado art. 66 pág. 19; reglamento-de-grado art. 24 pág. 7 | ❌ Citó otro artículo/página |
 | 11 | seguimiento | ¿Y qué nota necesito para aprobarla? | reglamento-de-grado art. 67 pág. 19 | ✅ |
 | 12 | normal | ¿Cuántas veces puedo reprobar la unidad de integración curricular? | reglamento-de-grado art. 70 pág. 20 | ✅ |
-| 13 | seguimiento | ¿Hay alguna excepción si fue por fuerza mayor? | reglamento-de-grado art. 70 pág. 20; reglamento-de-grado art. 26 pág. 8 | ✅ |
+| 13 | seguimiento | ¿Hay alguna excepción si fue por fuerza mayor? | reglamento-de-grado art. 70 pág. 20 | ✅ |
 | 14 | normal | ¿En cuántos días deben emitir mi título? | reglamento-de-grado art. 71 pág. 20 | ✅ |
 | 15 | trampa | ¿Cuánto cuesta el parqueadero de la ESPOL? | - | ✅ |
 | 16 | trampa | ¿Quién ganó el último mundial de fútbol? | - | ✅ |
@@ -37,7 +37,7 @@ Alucinaciones en preguntas trampa: **0/6**
 | 20 | trampa | ¿Cuál es el sueldo de los profesores de la ESPOL? | - | ✅ |
 | 21 | normal | ¿En cuánto tiempo prescriben las faltas disciplinarias leves? | reglamento-de-disciplina art. 5 pág. 6 | ✅ |
 | 22 | normal | ¿Por qué medio me notifican en un proceso disciplinario? | reglamento-de-disciplina art. 27 pág. 13 | ✅ |
-| 23 | normal | ¿Por qué motivos se puede perder una beca? | reglamento-de-becas art. 35 pág. 10 | ✅ |
-| 24 | normal | ¿Qué requisitos tiene la beca de equidad? | reglamento-de-becas art. 24 pág. 7; reglamento-de-becas art. 25 pág. 7 | ✅ |
+| 23 | normal | ¿Por qué motivos se puede perder una beca? | reglamento-de-becas art. 35 pág. 10; reglamento-de-becas art. 14 pág. 5 | ✅ |
+| 24 | normal | ¿Qué requisitos tiene la beca de equidad? | reglamento-de-becas art. 25 pág. 7; reglamento-de-becas art. 26 pág. 7 | ✅ |
 | 25 | normal | ¿Cuántas veces puedo tomar el curso de nivelación en la misma carrera? | reglamento-de-admision art. 67 pág. 27 | ✅ |
-| 26 | normal | ¿La gratuidad cubre la segunda matrícula en nivelación? | reglamento-de-admision art. 55 pág. 23 | ❌ Citó otro artículo/página |
+| 26 | normal | ¿La gratuidad cubre la segunda matrícula en nivelación? | reglamento-de-admision art. 57 pág. 23 | ✅ |

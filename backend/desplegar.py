@@ -74,6 +74,8 @@ def asegurar_rol(iam, cuenta, kb_id, arn_tabla, arn_sugerencias):
             # Solo puede ESCRIBIR en pendientes/: nunca toca las carpetas que lee la KB.
             {"Sid": "SubirPdfSugerido", "Effect": "Allow", "Action": ["s3:PutObject"],
              "Resource": f"arn:aws:s3:::{BUCKET}/pendientes/*"},
+            # "Llamar a Tomo": convertir la respuesta en voz (Polly no admite restringir por recurso).
+            {"Sid": "HablarConPolly", "Effect": "Allow", "Action": ["polly:SynthesizeSpeech"], "Resource": "*"},
         ],
     }
     try:
@@ -158,7 +160,7 @@ def asegurar_api(apigw, lam, cuenta, arn_lambda, origen):
         )["IntegrationId"]
 
     rutas = {r["RouteKey"] for r in apigw.get_routes(ApiId=api_id)["Items"]}
-    for ruta in ["POST /preguntar", "POST /feedback", "POST /sugerir", "GET /salud"]:
+    for ruta in ["POST /preguntar", "POST /feedback", "POST /sugerir", "POST /voz", "GET /salud"]:
         if ruta not in rutas:
             apigw.create_route(ApiId=api_id, RouteKey=ruta, Target=f"integrations/{integracion}")
 
@@ -215,7 +217,8 @@ def main():
 
     paso(f"Función Lambda (modelo: {args.modelo})")
     variables = {"KB_ID": args.kb_id, "MODEL_ARN": MODELOS[args.modelo].format(region=REGION, cuenta=cuenta),
-                 "TABLA_FEEDBACK": TABLA, "TABLA_SUGERENCIAS": TABLA_SUGERENCIAS, "BUCKET_SUGERENCIAS": BUCKET}
+                 "TABLA_FEEDBACK": TABLA, "TABLA_SUGERENCIAS": TABLA_SUGERENCIAS, "BUCKET_SUGERENCIAS": BUCKET,
+                 "VOZ_POLLY": "Lupe", "MOTOR_POLLY": "neural"}
     lam = sesion.client("lambda")
     arn_lambda = asegurar_lambda(lam, arn_rol, variables, rol_nuevo)
 

@@ -1,6 +1,6 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Transform: AWS::Serverless-2016-10-31
-Description: Asistente de Reglamentos ESPOL - Grupo 10 CIAP (Lambda + HTTP API + DynamoDB)
+Description: Asistente de Reglamentos ESPOL - Grupo 10 CIAP (Lambda + HTTP API + DynamoDB + Polly)
 
 # Despliegue opcional con AWS SAM (alternativa a crear todo a mano en la consola):
 #   sam build && sam deploy --guided
@@ -13,6 +13,13 @@ Parameters:
   ModelArn:
     Type: String
     Description: ARN del modelo o del perfil de inferencia (ver docs/DESPLIEGUE.md)
+  BucketReglamentos:
+    Type: String
+    Description: Bucket de los reglamentos; las sugerencias de la Biblioteca se guardan en su carpeta pendientes/
+  VozPolly:
+    Type: String
+    Default: Lupe
+    Description: Voz neural de Amazon Polly para "Llamar a Tomo" (es-US)
   OrigenPermitido:
     Type: String
     Default: "*"
@@ -27,6 +34,17 @@ Globals:
 
 Resources:
   TablaFeedback:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: id
+          KeyType: HASH
+
+  TablaSugerencias:
     Type: AWS::DynamoDB::Table
     Properties:
       BillingMode: PAY_PER_REQUEST
@@ -59,9 +77,15 @@ Resources:
           KB_ID: !Ref KnowledgeBaseId
           MODEL_ARN: !Ref ModelArn
           TABLA_FEEDBACK: !Ref TablaFeedback
+          TABLA_SUGERENCIAS: !Ref TablaSugerencias
+          BUCKET_SUGERENCIAS: !Ref BucketReglamentos
+          VOZ_POLLY: !Ref VozPolly
+          MOTOR_POLLY: neural
       Policies:
         - DynamoDBWritePolicy:
             TableName: !Ref TablaFeedback
+        - DynamoDBWritePolicy:
+            TableName: !Ref TablaSugerencias
         - Statement:
             - Sid: ConsultarKnowledgeBase
               Effect: Allow
@@ -77,6 +101,15 @@ Resources:
               Resource:
                 - !Sub arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/*
                 - arn:aws:bedrock:*::foundation-model/*
+            # Solo puede ESCRIBIR en pendientes/: nunca toca las carpetas que lee la KB.
+            - Sid: SubirPdfSugerido
+              Effect: Allow
+              Action: [s3:PutObject]
+              Resource: !Sub arn:aws:s3:::${BucketReglamentos}/pendientes/*
+            - Sid: HablarConPolly
+              Effect: Allow
+              Action: [polly:SynthesizeSpeech]
+              Resource: "*"
       Events:
         Preguntar:
           Type: HttpApi
@@ -84,6 +117,12 @@ Resources:
         Feedback:
           Type: HttpApi
           Properties: { ApiId: !Ref Api, Path: /feedback, Method: POST }
+        Sugerir:
+          Type: HttpApi
+          Properties: { ApiId: !Ref Api, Path: /sugerir, Method: POST }
+        Voz:
+          Type: HttpApi
+          Properties: { ApiId: !Ref Api, Path: /voz, Method: POST }
         Salud:
           Type: HttpApi
           Properties: { ApiId: !Ref Api, Path: /salud, Method: GET }
@@ -94,3 +133,5 @@ Outputs:
     Value: !Sub https://${Api}.execute-api.${AWS::Region}.amazonaws.com
   TablaFeedback:
     Value: !Ref TablaFeedback
+  TablaSugerencias:
+    Value: !Ref TablaSugerencias

@@ -1,19 +1,22 @@
-# 📘 Asistente de Reglamentos ESPOL
+# 📘 Tomo · Asistente de Reglamentos ESPOL
 
 > Proyecto 10 · Grupo 10 · Proceso de admisión **CIAP** (Club de Inteligencia Artificial Politécnico) · PAO II 2026
 
-Un chatbot que responde preguntas sobre los reglamentos de la ESPOL **usando solo los PDF oficiales**.
-Cada respuesta cita **documento, artículo y página**. Si algo no está en los reglamentos, lo dice
-y **no inventa**.
+**Tomo** es un asistente que responde preguntas sobre los reglamentos de la ESPOL **usando solo los
+PDF oficiales**. Cada respuesta cita **documento, artículo y página**. Si algo no está en los
+reglamentos, lo dice y **no inventa**. Se le puede escribir o **llamar y hablarle**.
+
+Hoy conoce **4 reglamentos (269 artículos)**: Grado, Disciplina, Becas y ayudas económicas, y Acceso
+y nivelación.
 
 🌐 **Pruébalo en vivo:** https://chat-reglamentos-grupo10-git.amplify.app
 
-![Vista de escritorio](docs/capturas/escritorio.png)
+![Respuesta con cita y el artículo original abierto](docs/capturas/escritorio.png)
 
-| Respuesta con citas | Pregunta trampa | Móvil (modo oscuro) |
+| Pregunta trampa | Llamar a Tomo | Móvil (modo oscuro) |
 |---|---|---|
-| Cada idea lleva su número `[1]` `[2]`; al tocarlo se abre el fragmento original | Responde *"No tengo esa información"* en lugar de alucinar | Panel de fuentes como hoja inferior |
-| ![](docs/capturas/escritorio.png) | ![](docs/capturas/trampa.png) | ![](docs/capturas/movil.png) |
+| Responde *"No tengo esa información"* en lugar de alucinar | Conversación por voz; la fuente se abre mientras habla | El artículo citado sube como hoja inferior |
+| ![](docs/capturas/trampa.png) | ![](docs/capturas/llamada.png) | ![](docs/capturas/movil.png) |
 
 ---
 
@@ -32,26 +35,44 @@ La guía de los mentores nos da una base sólida. Encima de ella añadimos:
 4. **Evaluación automática contra alucinaciones.** `evaluacion/evaluar.py` lanza la tabla de preguntas
    (normales, de seguimiento, trampa y con datos falsos) y genera el reporte en `.md` y `.csv` para el
    README y las diapositivas.
-5. **Memoria de conversación** con el `sessionId` de Bedrock, para preguntas como *"¿Y qué pasa si no
+5. **📞 Llamar a Tomo (voz).** Un botón abre una llamada por turnos: el navegador escucha (Web
+   Speech API, español de Ecuador), la Lambda responde con un prompt pensado para escucharse y
+   **Amazon Polly** lo dice con voz neural. Lo distinto: **mientras Tomo habla, el artículo que está
+   citando se abre en pantalla en la página exacta**, así la respuesta hablada también se puede
+   verificar. Dice frases de relleno si la búsqueda tarda, pregunta "¿sigues ahí?" tras un silencio,
+   se puede interrumpir y silenciar, y la llamada queda guardada como una conversación con sus citas.
+6. **Memoria de conversación** con el `sessionId` de Bedrock, para preguntas como *"¿Y qué pasa si no
    termino en ese plazo?"*.
-6. **Opiniones de los usuarios** (👍/👎) guardadas en DynamoDB, para medir la calidad con usuarios reales.
-7. **Modo demo.** El frontend funciona sin AWS, así que podemos trabajar la interfaz desde el día 1.
-8. **Infraestructura como código** (opcional). `backend/template.yaml` (AWS SAM) despliega la Lambda,
-   la API, DynamoDB y los permisos con un solo comando.
-9. **Pruebas.** 17 pruebas del backend, 7 de la ingesta, 2 de la evaluación y 4 del frontend. Ninguna
-   necesita AWS.
+7. **Biblioteca que crece con los estudiantes.** El botón **+** permite sugerir un reglamento (PDF o
+   enlace). Nunca entra directo a la Knowledge Base: queda *pendiente* en S3 y DynamoDB, y el equipo
+   lo aprueba con `ingesta/revisar_sugerencias.py`, que lo divide, lo sube, crea la fuente de datos y
+   sincroniza en un solo paso.
+8. **Tomo, una interfaz cuidada.** Mascota con estados animados (framer-motion), modo claro/oscuro,
+   historial con fijar, renombrar y borrar, personalización (carrera, nivel, estilo de respuesta),
+   memoria local, dictado por voz, lectura en voz alta y atajos de teclado. Todo funciona en el
+   celular. Sin cuentas: los datos quedan en el navegador.
+9. **Opiniones de los usuarios** (👍/👎 y "Reportar un error") guardadas en DynamoDB.
+10. **Modo demo.** El frontend funciona sin AWS, así que podemos trabajar la interfaz desde el día 1.
+11. **Infraestructura como código.** `backend/desplegar.py` (boto3) crea o actualiza todo; `backend/template.yaml`
+    (AWS SAM) es la alternativa equivalente.
+12. **Pruebas.** 36 del backend, 8 de la ingesta, 2 de la evaluación y 15 del frontend. Ninguna
+    necesita AWS.
 
-## 📊 Resultados (6 de diciembre de 2026)
+## 📊 Resultados
 
-Evaluación automática contra la API desplegada (`evaluacion/evaluar.py`):
+Evaluación automática contra la API desplegada (`evaluacion/evaluar.py`), con los 4 reglamentos:
 
-| Modelo | Aprobadas | Alucinaciones en trampas | Tiempo mediano |
-|---|---|---|---|
-| **Claude Haiku 4.5** (en producción) | **20/20** | **0/6** | 1,7 s |
-| Amazon Nova Lite (plan B) | 20/20 | 0/6 | 1,2 s |
+| | Aprobadas | Alucinaciones en trampas |
+|---|---|---|
+| **Claude Haiku 4.5** (en producción) | **25/26 (96 %)** | **0/6** |
 
-- 11 preguntas normales, 3 de seguimiento (memoria), 4 trampa y 2 con datos falsos.
-- Cada respuesta normal citó el **artículo y la página correctos**.
+- 17 preguntas normales (Grado, Disciplina, Becas y Admisión), 3 de seguimiento (memoria), 4 trampa y
+  2 con datos falsos.
+- La falla cambia entre corridas: en la última, la #10 (matrícula en la materia integradora) citó el
+  artículo 66 en lugar del 67, ambos en la página 19; en la anterior fue la #26. Es variación del
+  modelo al elegir entre artículos vecinos, nunca una respuesta inventada.
+- Comparación de modelos con el Reglamento de Grado (20 preguntas): Haiku 4.5 y Nova Lite aprobaron
+  20/20; Nova Lite es más rápido (1,2 s frente a 1,7 s de mediana).
 - Elegimos Haiku 4.5 porque redacta mejor: le habla al estudiante, combina artículos relacionados y,
   ante una premisa falsa, explica qué dice realmente el reglamento.
 - Haiku 5.5 todavía no está habilitado para nuestra cuenta de AWS; se cambia con `--modelo haiku-5-5`.
@@ -62,40 +83,51 @@ Detalle: [`evaluacion/resultados/`](evaluacion/resultados/).
 
 ```mermaid
 flowchart LR
-    U[👤 Estudiante] -->|pregunta| F[Frontend React<br/>AWS Amplify]
+    U[👤 Estudiante] -->|escribe o habla| F[Frontend React<br/>AWS Amplify]
     F -->|POST /preguntar| A[API Gateway<br/>HTTP API]
     A --> L[Lambda Python<br/>boto3]
     L -->|retrieve_and_generate| KB[Bedrock<br/>Knowledge Base]
     KB -->|busca por significado| V[(S3 Vectors<br/>Titan Embeddings V2)]
-    KB -->|redacta con citas| M[Claude Haiku 5.5<br/>plan B: Nova Lite]
+    KB -->|redacta con citas| M[Claude Haiku 4.5<br/>plan B: Nova Lite]
     S3[(S3: un archivo<br/>por artículo + metadatos)] -->|Sync| KB
-    L -->|POST /feedback| D[(DynamoDB)]
+    L -->|en llamada: texto a voz| P[Amazon Polly<br/>voz neural]
+    L -->|/feedback · /sugerir| D[(DynamoDB)]
+    L -->|PDF sugerido| PEN[(S3 pendientes/)]
 ```
 
-Todo vive en **us-east-1**. Los servicios cobran solo por uso. **No usamos OpenSearch Serverless**,
-que cuesta unos USD 350 al mes aunque nadie lo use.
+El backend vive en **us-east-1**; la app de Amplify quedó en us-east-2 (solo sirve archivos
+estáticos y llama a la API por internet). Los servicios cobran solo por uso. **No usamos OpenSearch
+Serverless**, que cuesta unos USD 350 al mes aunque nadie lo use. Una llamada de un minuto cuesta
+menos de un centavo en Polly.
+
+**Modelo:** la guía pide Claude Haiku 5.5, pero la cuenta responde *"not available for this account"*.
+Usamos Haiku 4.5; el cambio es una opción del despliegue (`--modelo haiku-5-5`).
 
 ## 📁 Estructura
 
 ```
 CIAP/
 ├── backend/
-│   ├── app/lambda_function.py   # rutas /preguntar, /feedback, /salud
-│   ├── app/rag.py               # prompt, configuración de Bedrock, citas y segmentos
+│   ├── app/lambda_function.py   # rutas /preguntar, /feedback, /sugerir, /voz, /salud
+│   ├── app/rag.py               # prompt, Bedrock, citas, charla breve y texto para voz
 │   ├── tests/                   # python -m unittest (sin AWS)
 │   ├── desplegar.py             # despliega/actualiza todo con boto3 (el que usamos)
 │   └── template.yaml            # alternativa con AWS SAM
 ├── ingesta/
-│   └── dividir_articulos.py     # PDF -> un .txt por artículo + .metadata.json
+│   ├── dividir_articulos.py     # PDF -> un .txt por artículo + .metadata.json
+│   └── revisar_sugerencias.py   # listar / aprobar / rechazar documentos sugeridos
 ├── evaluacion/
-│   ├── preguntas.csv            # 20 preguntas con artículo y página reales
+│   ├── preguntas.csv            # 26 preguntas con artículo y página reales
 │   └── evaluar.py               # corre la tabla y genera resultados/
-├── frontend/                    # React 18 + Vite + Tailwind
-│   └── public/reglamentos/      # PDF originales (para "Ver en el PDF")
+├── frontend/                    # React 18 + Vite + Tailwind + framer-motion
+│   ├── src/components/Llamada.jsx  # "Llamar a Tomo"
+│   └── public/reglamentos/      # PDF originales (para "Abrir el PDF en la página")
 └── docs/
     ├── CONTEXTO.md              # 📌 resumen del proyecto, decisiones y plan (LEER PRIMERO)
     └── DESPLIEGUE.md            # paso a paso en AWS
 ```
+
+Lo que falta antes de la entrega está en [`PENDIENTES.md`](PENDIENTES.md).
 
 ## 🚀 Empezar en 5 minutos (sin AWS)
 
@@ -125,12 +157,22 @@ python ingesta/dividir_articulos.py reglamentos/reglamento-de-grado.pdf --titulo
 # -> ingesta/salida/reglamento-de-grado/ (subir esa carpeta a S3 y pulsar Sync)
 ```
 
+### Revisar documentos sugeridos desde la Biblioteca
+
+```bash
+python ingesta/revisar_sugerencias.py listar
+python ingesta/revisar_sugerencias.py aprobar <id> --documento reglamento-de-x --titulo "Reglamento de X" --pdf
+python ingesta/revisar_sugerencias.py rechazar <id>
+```
+
 ### Desplegar o actualizar el backend
 
 ```bash
 pip install boto3 "botocore[crt]"
 aws login --region us-east-1                      # con tu usuario IAM, nunca root
-python backend/desplegar.py --kb-id 5JVKQP5UAU    # crea o actualiza Lambda, API, DynamoDB y el rol
+python backend/desplegar.py --kb-id 5JVKQP5UAU --modelo haiku-4-5 \
+  --origen https://chat-reglamentos-grupo10-git.amplify.app,http://localhost:5173
+# crea o actualiza Lambda, API, DynamoDB y el rol (incluye el permiso de Polly)
 # El frontend se publica solo en cada push a main (AWS Amplify conectado a GitHub, ver amplify.yml)
 ```
 
@@ -145,9 +187,14 @@ python evaluacion/evaluar.py --api https://XXXX.execute-api.us-east-1.amazonaws.
 
 | Método | Ruta | Recibe | Devuelve |
 |---|---|---|---|
-| POST | `/preguntar` | `{ pregunta, sessionId? }` | `{ respuesta, sinInformacion, segmentos[], citas[], sessionId }` |
+| POST | `/preguntar` | `{ pregunta, sessionId?, perfil?, voz? }` | `{ respuesta, sinInformacion, segmentos[], citas[], sessionId, audio? }` |
+| POST | `/voz` | `{ texto }` (máx. 600) | `{ audio }` (mp3 en base64, Amazon Polly) |
 | POST | `/feedback` | `{ util, pregunta, respuesta, sessionId?, comentario? }` | `{ ok, guardado }` |
+| POST | `/sugerir` | `{ nombre, enlace?, comentario?, pdf? (base64, máx. 4 MB) }` | `{ ok, id }` |
 | GET | `/salud` | — | `{ ok }` |
+
+Con `voz: true` (en una llamada) la respuesta es corta, sin viñetas, nombra el artículo en voz alta
+y trae el audio en la misma petición para no sumar latencia.
 
 Cada cita trae: `{ id, documento, titulo, archivo, articulo, pagina, paginaFin, texto }`.
 

@@ -121,14 +121,28 @@ def bloque_perfil(perfil):
     return "\n".join(lineas)
 
 
-def prompt_con_perfil(perfil=None):
+# En una llamada la respuesta se escucha, no se lee: frases cortas, sin viñetas, y la cita
+# dicha en voz alta ("según el artículo 35 del Reglamento de Becas"), porque no hay [1] que mirar.
+INSTRUCCIONES_VOZ = (
+    "Esta respuesta se escuchará en una llamada de voz, no se leerá:\n"
+    "- Responde en 2 a 4 frases cortas y naturales, como si hablaras.\n"
+    "- Sin viñetas, listas, títulos, asteriscos ni otros símbolos.\n"
+    "- Nombra en voz alta el artículo y el reglamento que respaldan la respuesta "
+    '(por ejemplo: "Según el artículo 35 del Reglamento de Becas...").'
+)
+MAX_TOKENS_VOZ = 400
+
+
+def prompt_con_perfil(perfil=None, voz=False):
     bloque = bloque_perfil(perfil)
+    if voz:
+        bloque = f"{bloque}\n\n{INSTRUCCIONES_VOZ}".strip()
     if not bloque:
         return PROMPT
     return PROMPT.replace("Resultados de búsqueda:", f"{bloque}\n\nResultados de búsqueda:", 1)
 
 
-def configuracion_rag(kb_id, model_arn, perfil=None):
+def configuracion_rag(kb_id, model_arn, perfil=None, voz=False):
     return {
         "type": "KNOWLEDGE_BASE",
         "knowledgeBaseConfiguration": {
@@ -138,9 +152,9 @@ def configuracion_rag(kb_id, model_arn, perfil=None):
                 "vectorSearchConfiguration": {"numberOfResults": NUMERO_DE_RESULTADOS}
             },
             "generationConfiguration": {
-                "promptTemplate": {"textPromptTemplate": prompt_con_perfil(perfil)},
+                "promptTemplate": {"textPromptTemplate": prompt_con_perfil(perfil, voz)},
                 "inferenceConfig": {
-                    "textInferenceConfig": {"maxTokens": MAX_TOKENS, "temperature": 0}
+                    "textInferenceConfig": {"maxTokens": MAX_TOKENS_VOZ if voz else MAX_TOKENS, "temperature": 0}
                 },
             },
         },
@@ -281,3 +295,37 @@ def completar_citas(respuesta, resultados_busqueda):
         return respuesta
     ids = [c["id"] for c in citas]
     return {**respuesta, "citas": citas, "segmentos": [{"texto": respuesta["respuesta"], "fuentes": ids}]}
+
+
+# ---------------------------------------------------------------------- voz
+
+MAX_VOZ = 1500
+_ABREVIATURAS = [
+    (re.compile(r"\bArts?\.\s*", re.I), "artículo "),
+    (re.compile(r"\bp[áa]gs?\.\s*", re.I), "página "),
+    (re.compile(r"\bN\.?\s?[º°]\s*(?=\d)"), "número "),
+    (re.compile(r"\bLOES\b"), "Ley Orgánica de Educación Superior"),
+    (re.compile(r"\bESPOL\b"), "Espol"),
+    (re.compile(r"(\d)\s*%"), r"\1 por ciento"),
+]
+
+
+def texto_para_voz(texto, maximo=MAX_VOZ):
+    """Prepara la respuesta para Amazon Polly: sin markdown ni viñetas, abreviaturas dichas
+    completas y cortada en el último final de frase antes del máximo."""
+    t = quitar_encabezados(texto or "")
+    t = re.sub(r"\[\d+\]", "", t)  # marcadores [1] que algún modelo deja
+    t = re.sub(r"[*_#`>]+", "", t)
+    lineas = []
+    for linea in t.splitlines():
+        linea = re.sub(r"^\s*(?:[-•·]|\d+[.)])\s+", "", linea).strip()
+        if linea:
+            lineas.append(linea if re.search(r"[.!?:;]$", linea) else f"{linea}.")
+    t = " ".join(lineas)
+    for patron, reemplazo in _ABREVIATURAS:
+        t = patron.sub(reemplazo, t)
+    t = re.sub(r"\s+", " ", t).strip()
+    if len(t) > maximo:
+        corte = max(t.rfind(f, 0, maximo) for f in (". ", "? ", "! "))
+        t = t[: corte + 1] if corte > maximo // 3 else t[:maximo].rsplit(" ", 1)[0] + "."
+    return t

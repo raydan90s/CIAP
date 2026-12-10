@@ -38,14 +38,14 @@ PATRON_DISPOSICION = re.compile(
     re.IGNORECASE,
 )
 # Encabezados de estructura en MAYÚSCULAS: "CAPÍTULO 3 FINALIZACIÓN DE ESTUDIOS",
-# "TÍTULO 3 VINCULACIÓN CAPÍTULO 1 ...". Se distingue de "título" en minúsculas
-# dentro del texto porque es sensible a mayúsculas.
-PATRON_SECCION = re.compile(r"^(?:CAP[ÍI]TULO|T[ÍI]TULO)\s+\d+\b")
+# "TÍTULO 3 VINCULACIÓN CAPÍTULO 1 ...", y con números romanos: "CAPÍTULO XVI" (Becas).
+# Se distingue de "título" en minúsculas dentro del texto porque es sensible a mayúsculas.
+PATRON_SECCION = re.compile(r"^(?:CAP[ÍI]TULO|T[ÍI]TULO)\s+(?:\d+|[IVXLC]+)\b")
 
 
 def nombre_seccion(linea):
     """"TÍTULO 3 VINCULACIÓN CAPÍTULO 1 VINCULACIÓN CON LA SOCIEDAD" -> "Vinculación con la sociedad"."""
-    resto = re.split(r"(?:CAP[ÍI]TULO|T[ÍI]TULO)\s+\d+\s*", linea)[-1].strip(" .-–")
+    resto = re.split(r"(?:CAP[ÍI]TULO|T[ÍI]TULO)\s+(?:\d+|[IVXLC]+)\b\s*", linea)[-1].strip(" .-–")
     return resto.capitalize() if resto else None
 
 

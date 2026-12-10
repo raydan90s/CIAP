@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
-  Bug, Check, ChevronRight, CircleHelp, Copy, Download, Ellipsis, Keyboard, LifeBuoy, PanelLeftClose, Pencil, Pin, PinOff, Settings,
+  Bug, Check, ChevronDown, ChevronRight, CircleHelp, Copy, Download, Ellipsis, Keyboard, LifeBuoy, PanelLeftClose, Pencil, Pin, PinOff, Settings,
   Plus, SlidersHorizontal, SquarePen, Trash2,
 } from 'lucide-react'
 import Modal from './Modal.jsx'
@@ -11,6 +11,7 @@ import Tomo from './Tomo.jsx'
 import { REGLAMENTOS } from '../lib/reglamentos.js'
 import { iniciales } from '../lib/formato.js'
 import { conversacionComoTexto } from '../lib/historial.js'
+import { guardar, leer } from '../lib/almacen.js'
 
 const MAX_RECIENTES = 5 // Miller: pocos elementos, fáciles de recorrer
 
@@ -22,6 +23,47 @@ function Seccion({ titulo, accion, children }) {
         {accion}
       </div>
       <div className="mt-2 flex flex-col">{children}</div>
+    </div>
+  )
+}
+
+/** Sección que se pliega con un clic en su título (la Biblioteca). Recuerda el estado. */
+function SeccionPlegable({ titulo, clave, resumen, accion, children }) {
+  const [abierta, setAbierta] = useState(() => !leer(clave, false))
+  const alternar = () =>
+    setAbierta((a) => {
+      guardar(clave, a)
+      return !a
+    })
+  return (
+    <div className="mt-7">
+      <div className="flex items-center justify-between pr-1">
+        <button
+          onClick={alternar}
+          aria-expanded={abierta}
+          className="group flex min-w-0 flex-1 items-center gap-1.5 rounded-lg py-1 pl-3 text-left"
+        >
+          <span className="kicker group-hover:text-tinta-2">{titulo}</span>
+          {!abierta && <span className="font-mono text-[0.6875rem] text-tinta-3">{resumen}</span>}
+          <motion.span animate={{ rotate: abierta ? 0 : -90 }} transition={{ duration: 0.18 }} className="text-tinta-3 group-hover:text-tinta-2">
+            <ChevronDown size={14} />
+          </motion.span>
+        </button>
+        {accion}
+      </div>
+      <AnimatePresence initial={false}>
+        {abierta && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+            className="overflow-hidden"
+          >
+            <div className="mt-2 flex flex-col">{children}</div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   )
 }
@@ -341,8 +383,10 @@ export default function BarraLateral({ conversaciones, actualId, nombre, onNueva
       </motion.button>
 
       <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">
-        <Seccion
+        <SeccionPlegable
           titulo="Biblioteca"
+          clave="tomo:biblioteca-plegada:v1"
+          resumen={REGLAMENTOS.filter((r) => r.disponible).length}
           accion={
             <button onClick={() => setSugerir(true)} aria-label="Sugerir un documento" title="Sugerir un documento" className="boton-icono size-7">
               <Plus size={16} />
@@ -359,7 +403,7 @@ export default function BarraLateral({ conversaciones, actualId, nombre, onNueva
               )}
             </div>
           ))}
-        </Seccion>
+        </SeccionPlegable>
 
         {fijadas.length > 0 && <Seccion titulo="Fijadas">{fijadas.map(item)}</Seccion>}
         {recientes.length > 0 && <Seccion titulo="Recientes">{recientes.map(item)}</Seccion>}
