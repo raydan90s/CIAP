@@ -40,6 +40,7 @@ from rag import (
     configuracion_rag,
     es_seguimiento,
     necesita_citas_de_respaldo,
+    recortar_para_llamada,
     texto_para_voz,
 )
 
@@ -53,6 +54,7 @@ except ImportError:  # Pruebas locales sin boto3 instalado.
 REGION = os.environ.get("AWS_REGION", "us-east-1")
 MAX_PREGUNTA = 1000
 MAX_TEMA = 300  # el tema anterior que manda el cliente para "más info"
+YA_ES_TODO = "Eso es lo principal que dicen los reglamentos sobre ese tema. ¿Quieres preguntarme algo más?"
 
 _clientes = {}
 
@@ -141,7 +143,7 @@ def consultar(pregunta, session_id=None, perfil=None, voz=False, canal="web", an
     anterior = str(anterior or "").strip()[:MAX_TEMA] or None
     if es_seguimiento(pregunta) and anterior:
         log("seguimiento", voz=voz, canal=canal)
-        tema, consulta = anterior, f"Dame más detalles sobre esto: {anterior}"
+        tema, consulta, seguimiento = anterior, anterior, True
     else:
         # Sin tema previo, "más info" se responde como cualquier pedido vago.
         charla = charla_breve(pregunta) or (RESPUESTAS_CHARLA["vago"] if es_seguimiento(pregunta) else None)
@@ -155,13 +157,13 @@ def consultar(pregunta, session_id=None, perfil=None, voz=False, canal="web", an
                 "sessionId": session_id,
                 "tema": anterior,
             }
-        tema, consulta = pregunta, pregunta
+        tema, consulta, seguimiento = pregunta, pregunta, False
     consulta = con_terminos_del_reglamento(consulta)
 
     parametros = {
         "input": {"text": consulta},
         "retrieveAndGenerateConfiguration": configuracion_rag(
-            os.environ["KB_ID"], os.environ["MODEL_ARN"], perfil, voz=voz
+            os.environ["KB_ID"], os.environ["MODEL_ARN"], perfil, voz=voz, seguimiento=seguimiento
         ),
     }
     if session_id:
@@ -206,6 +208,15 @@ def consultar(pregunta, session_id=None, perfil=None, voz=False, canal="web", an
         voz=voz,
         canal=canal,
     )
+    if seguimiento and cuerpo["sinInformacion"]:
+        # Ya se respondió el tema: "no encontré eso" sonaría a que no sabe nada.
+        cuerpo = {**cuerpo, "respuesta": YA_ES_TODO, "sinInformacion": False, "citas": [],
+                  "segmentos": [{"texto": YA_ES_TODO, "fuentes": []}], "tema": anterior}
+        return cuerpo
+    if voz and not cuerpo["sinInformacion"]:
+        corto = recortar_para_llamada(cuerpo["respuesta"])
+        cuerpo["respuesta"] = corto
+        cuerpo["segmentos"] = [{"texto": corto, "fuentes": [c["id"] for c in cuerpo["citas"]]}]
     # Si no hubo respuesta, "más info" debe seguir el tema que sí la tuvo.
     cuerpo["tema"] = anterior if cuerpo["sinInformacion"] else tema
     return cuerpo

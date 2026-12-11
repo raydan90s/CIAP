@@ -25,9 +25,10 @@ import urllib.request
 from urllib.parse import parse_qsl, quote, urlencode
 from xml.sax.saxutils import escape, quoteattr
 
-from rag import NO_ENCONTRE, PISTA_NO_ENCONTRE, texto_para_voz
+from rag import NO_ENCONTRE, OFRECER_MAS, PISTA_NO_ENCONTRE, texto_para_voz
 
 MAX_MENSAJE = 1500  # Twilio corta en 1600 caracteres
+MAX_TEMA_URL = 200  # el tema de la llamada viaja en la URL del <Gather>
 # "Escribiendo…" en WhatsApp (beta pública de Twilio): marca el mensaje como leído y muestra los
 # puntitos hasta que llega la respuesta o pasan 25 s.
 URL_ESCRIBIENDO = "https://messaging.twilio.com/v3/Indicators/Typing.json"
@@ -44,6 +45,11 @@ DESPEDIDA = re.compile(
     r"(,? (gracias|eso es todo|chao|adi[oó]s))?[\s.!¡]*$",
     re.I,
 )
+
+# El modelo a veces alarga la frase: "Si quieres, te cuento más sobre las opciones".
+OFRECIO_MAS = re.compile(r"te cuento m[aá]s", re.I)
+# "No" a "Si quieres, te cuento más.": sigue la llamada en vez de colgar.
+NO_QUIERO_MAS = re.compile(r"^\s*(no|no,? gracias|as[ií] est[aá] bien|est[aá] bien)[\s.!]*$", re.I)
 
 BIENVENIDA_TELEFONO = "¡Hola! Soy Tomo, ¡qué gusto saludarte! ¿En qué te puedo ayudar hoy con los reglamentos de Espol?"
 OTRA_PREGUNTA = "¿Tienes otra pregunta?"
@@ -246,12 +252,18 @@ def _decir(texto):
     return f'<Say voice="{VOZ_TELEFONO}" language="{IDIOMA}">{escape(texto)}</Say>'
 
 
-def _escuchar(url_base, sesion, silencios, pregunta_hablada):
-    accion = f"{url_base}?{urlencode({'s': sesion or '', 'n': silencios})}"
+def _escuchar(url_base, sesion, silencios, pregunta_hablada, tema=None, ofrecio_mas=False):
+    # El tema viaja en la URL (como la sesión) para que "sí, cuéntame más" siga la conversación;
+    # "m=1" recuerda que Tomo acaba de ofrecer contar más (entonces "no" no es una despedida).
+    datos = {"s": sesion or "", "n": silencios, "t": (tema or "")[:MAX_TEMA_URL]}
+    if ofrecio_mas:
+        datos["m"] = 1
+    accion = f"{url_base}?{urlencode(datos)}"
+    dicho = _decir(pregunta_hablada) if pregunta_hablada else ""
     return (
         f'<Gather input="speech" language="{IDIOMA}" speechTimeout="auto" actionOnEmptyResult="true" '
         f'hints={quoteattr(PISTAS)} action={quoteattr(accion)} method="POST">'
-        f"{_decir(pregunta_hablada)}</Gather>"
+        f"{dicho}</Gather>"
     )
 
 
@@ -267,6 +279,7 @@ def llamada(event, consultar, ErrorConsulta, log):
     consulta = dict(parse_qsl(event.get("rawQueryString") or ""))
     url_base = url_de(event).split("?", 1)[0]
     sesion = consulta.get("s") or None
+    tema = consulta.get("t") or None
     silencios = int(consulta.get("n", "0") or 0)
     dicho = (parametros.get("SpeechResult") or "").strip()
 
@@ -277,14 +290,20 @@ def llamada(event, consultar, ErrorConsulta, log):
     if not dicho:
         if silencios >= 1:
             return twiml(_decir(ADIOS_TELEFONO) + "<Hangup/>")
-        return twiml(_escuchar(url_base, sesion, silencios + 1, NO_TE_ESCUCHE))
+        return twiml(_escuchar(url_base, sesion, silencios + 1, NO_TE_ESCUCHE, tema))
 
+    if consulta.get("m") == "1" and NO_QUIERO_MAS.match(dicho):
+        return twiml(_escuchar(url_base, sesion, 0, "Perfecto. " + OTRA_PREGUNTA, tema))
     if DESPEDIDA.match(dicho):
         return twiml(_decir(ADIOS_TELEFONO) + "<Hangup/>")
 
     try:
-        cuerpo = consultar(dicho[:1000], sesion, None, voz=True, canal="telefono")
+        cuerpo = consultar(dicho[:1000], sesion, None, voz=True, canal="telefono", anterior=tema)
     except ErrorConsulta:
-        return twiml(_escuchar(url_base, sesion, 0, FALLO + " " + OTRA_PREGUNTA))
+        return twiml(_escuchar(url_base, sesion, 0, FALLO + " " + OTRA_PREGUNTA, tema))
     respuesta = texto_para_voz(cuerpo["respuesta"]) or NO_ENCONTRE
-    return twiml(_decir(respuesta) + _escuchar(url_base, cuerpo.get("sessionId") or sesion, 0, OTRA_PREGUNTA))
+    # Si Tomo ya ofreció contar más, no se agrega otra pregunta encima.
+    ofrecio = OFRECIO_MAS.search(respuesta[-80:]) is not None
+    return twiml(_decir(respuesta) + _escuchar(
+        url_base, cuerpo.get("sessionId") or sesion, 0, "" if ofrecio else OTRA_PREGUNTA, cuerpo.get("tema"), ofrecio
+    ))

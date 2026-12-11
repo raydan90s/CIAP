@@ -299,10 +299,46 @@ class Charla(unittest.TestCase):
         lf._clientes["bedrock-agent-runtime"] = falso
         datos = {"pregunta": "necesito mas infor", "anterior": "que pasa si repruebo una materia?"}
         r = json.loads(lf.lambda_handler(evento("/preguntar", datos), None)["body"])
-        consulta = falso.llamadas[0]["input"]["text"]
-        self.assertIn("más detalles", consulta)
-        self.assertIn("repruebo una materia", consulta)
+        llamada = falso.llamadas[0]
+        # Se busca con el tema solo; la instrucción de ampliar va en el prompt.
+        self.assertEqual(llamada["input"]["text"], "que pasa si repruebo una materia?")
+        prompt = llamada["retrieveAndGenerateConfiguration"]["knowledgeBaseConfiguration"]["generationConfiguration"]["promptTemplate"]["textPromptTemplate"]
+        self.assertIn("No repitas lo que ya dijiste", prompt)
         self.assertEqual(r["tema"], "que pasa si repruebo una materia?")
+
+    def test_si_tras_ofrecer_mas_es_seguimiento_y_no_es_listo(self):
+        from rag import es_seguimiento
+        for texto in ["Sí", "sí, por favor", "claro", "cuéntame más"]:
+            self.assertTrue(es_seguimiento(texto), texto)
+        for texto in ["No", "no gracias", "entendido"]:
+            self.assertFalse(es_seguimiento(texto), texto)
+            self.assertIn("Perfecto", charla_breve(texto) or "", texto)
+
+    def test_voz_pide_respuestas_cortas(self):
+        self.assertIn("35 palabras", prompt_con_perfil(voz=True))
+        self.assertNotIn("35 palabras", prompt_con_perfil())
+        self.assertNotIn("No repitas", prompt_con_perfil(voz=True))
+
+    def test_llamada_recorta_en_frases_y_ofrece_mas(self):
+        from rag import OFRECER_MAS, recortar_para_llamada
+        largo = "Según el Artículo 29, puedes repetir la materia. " + "Esta es otra frase con más detalles del reglamento. " * 8
+        corto = recortar_para_llamada(largo)
+        self.assertLessEqual(len(corto), 280 + len(OFRECER_MAS) + 1)
+        self.assertTrue(corto.startswith("Según el Artículo 29"))
+        self.assertTrue(corto.endswith(OFRECER_MAS))
+        self.assertEqual(recortar_para_llamada("Corta. Muy corta."), "Corta. Muy corta.")
+
+    def test_cambiar_de_facultad_busca_cambio_de_carrera(self):
+        from rag import con_terminos_del_reglamento
+        self.assertIn("cambio de carrera", con_terminos_del_reglamento("me puedo cambiar otra facultad"))
+
+    def test_mas_info_sin_nada_nuevo_no_dice_no_encontre(self):
+        os.environ.update(KB_ID="kb", MODEL_ARN="arn")
+        lf._clientes["bedrock-agent-runtime"] = ClienteFalso([{"output": {"text": SIN_INFORMACION}, "citations": []}])
+        r = json.loads(lf.lambda_handler(evento("/preguntar", {"pregunta": "sí", "anterior": "becas"}), None)["body"])
+        self.assertEqual(r["respuesta"], lf.YA_ES_TODO)
+        self.assertFalse(r["sinInformacion"])
+        self.assertEqual(r["tema"], "becas")
 
     def test_mas_info_sin_tema_pregunta_cual(self):
         falso = ClienteFalso([])
@@ -420,7 +456,7 @@ class Voz(unittest.TestCase):
         from rag import INSTRUCCIONES_VOZ, configuracion_rag
         c = configuracion_rag("kb", "arn", None, voz=True)["knowledgeBaseConfiguration"]["generationConfiguration"]
         self.assertIn(INSTRUCCIONES_VOZ, c["promptTemplate"]["textPromptTemplate"])
-        self.assertEqual(c["inferenceConfig"]["textInferenceConfig"]["maxTokens"], 400)
+        self.assertEqual(c["inferenceConfig"]["textInferenceConfig"]["maxTokens"], 200)
         self.assertNotIn(INSTRUCCIONES_VOZ, prompt_con_perfil(None))
 
     def test_preguntar_en_llamada_devuelve_audio(self):

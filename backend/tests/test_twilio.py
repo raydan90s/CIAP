@@ -228,6 +228,26 @@ class Telefono(Base):
         r = lf.lambda_handler(evento("/twilio/voz", {"CallSid": "CA1", "SpeechResult": "No, gracias."}, "s=x&n=0"), None)
         self.assertIn("<Hangup/>", r["body"])
 
+    def test_si_tomo_ofrece_mas_no_agrega_otra_pregunta_y_guarda_el_tema(self):
+        respuesta = {**RESULTADO_BEDROCK, "output": {"text": "Según el Artículo 12, sí. " + ct.OFRECER_MAS}}
+        self.bedrock(respuesta)
+        r = lf.lambda_handler(evento("/twilio/voz", {"CallSid": "CA1", "SpeechResult": "Requisitos de grado"}, "s=&n=0"), None)
+        self.assertNotIn("¿Tienes otra pregunta?", r["body"])
+        self.assertIn("t=Requisitos+de+grado", r["body"])
+        self.assertIn("m=1", r["body"])
+
+    def test_si_en_la_llamada_sigue_el_tema(self):
+        falso = self.bedrock(RESULTADO_BEDROCK)
+        lf.lambda_handler(evento("/twilio/voz", {"CallSid": "CA1", "SpeechResult": "Sí"}, "s=x&n=0&t=Requisitos+de+grado&m=1"), None)
+        self.assertIn("Requisitos de grado", falso.llamadas[0]["input"]["text"])
+
+    def test_no_tras_ofrecer_mas_no_cuelga(self):
+        r = lf.lambda_handler(evento("/twilio/voz", {"CallSid": "CA1", "SpeechResult": "No."}, "s=x&n=0&t=becas&m=1"), None)
+        self.assertNotIn("<Hangup/>", r["body"])
+        self.assertIn("¿Tienes otra pregunta?", r["body"])
+        r = lf.lambda_handler(evento("/twilio/voz", {"CallSid": "CA1", "SpeechResult": "Chao"}, "s=x&n=0&t=becas&m=1"), None)
+        self.assertIn("<Hangup/>", r["body"])
+
     def test_una_pregunta_que_empieza_con_no_no_cuelga(self):
         for frase in ["No puedo pagar la matrícula, ¿qué hago?", "Nada de lo que estudié cuenta?"]:
             self.assertIsNone(ct.DESPEDIDA.match(frase), frase)

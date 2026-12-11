@@ -42,6 +42,9 @@ CHARLA = [
     (re.compile(rf"^{_ADIOS}( tomo)?$"), "adios"),
     (re.compile(rf"^({_SALUDO} )?{_QUIEN}( tomo)?$"), "quien"),
     (re.compile(rf"^({_SALUDO} )?(tomo )?{_VAGO}( tomo)?$"), "vago"),
+    # "No" a "¿te cuento más?", o un "entendido": no es una pregunta para el reglamento.
+    (re.compile(r"^(no|no gracias|as[ií] est[aá] bien|est[aá] bien|ok|okay|listo|perfecto|entendido"
+                r"|entiendo|vale|de acuerdo|ya entend[ií])( tomo)?$"), "listo"),
 ]
 
 # Piden seguir con el tema anterior: "más info", "necesito más información", "explícame más".
@@ -50,6 +53,8 @@ SEGUIMIENTO = re.compile(
     r"m[aá]s( informaci[oó]n| info\w*| detalles?| datos)?( por favor| sobre eso| de eso)?$"
     r"|^(expl[ií]ca(me)?|cu[eé]ntame|dime) (m[aá]s|mejor)( por favor| sobre eso| de eso)?$"
     r"|^y qu[eé] m[aá]s$"
+    # Respuesta a "Si quieres, te cuento más." (en llamadas).
+    r"|^(s[ií]|s[ií] por favor|s[ií] cu[eé]ntame|claro|dale|ok dale|bueno)$"
 )
 
 # Palabras de los estudiantes que el reglamento dice de otra forma. Se agregan a la búsqueda
@@ -60,6 +65,7 @@ TERMINOS = [
     (re.compile(r"\bjal(o|e|é|ar|ado|ada)\b|\bperd(í|i|er|o) (una |la )?materia", re.I),
      "reprobar una asignatura"),
     (re.compile(r"pasant[ií]a", re.I), "prácticas preprofesionales"),
+    (re.compile(r"cambi\w*.{0,20}(facultad|carrera)", re.I), "cambio de carrera"),
 ]
 RESPUESTAS_CHARLA = {
     "saludo": "{saludo} Soy Tomo, ¡qué gusto saludarte! ¿En qué te puedo ayudar hoy?",
@@ -72,6 +78,7 @@ RESPUESTAS_CHARLA = {
         "¡Claro, con gusto te ayudo! ¿Sobre qué tema es tu duda? Puedo contarte sobre materias "
         "y notas, graduación, becas, admisión o disciplina."
     ),
+    "listo": "¡Perfecto! Si te surge otra duda sobre el reglamento, aquí estoy.",
     "gracias": "¡De nada! Si te surge otra duda sobre el reglamento, aquí estoy.",
     "adios": "¡Hasta luego! Éxitos en el semestre.",
 }
@@ -185,18 +192,32 @@ def bloque_perfil(perfil):
 
 # En una llamada la respuesta se escucha, no se lee: frases cortas, sin viñetas, y la cita
 # dicha en voz alta ("según el artículo 35 del Reglamento de Becas"), porque no hay [1] que mirar.
+OFRECER_MAS = "Si quieres, te cuento más."
 INSTRUCCIONES_VOZ = (
     "Esta respuesta se escuchará en una llamada de voz, no se leerá:\n"
-    "- Responde en 2 a 4 frases cortas y naturales, como si hablaras.\n"
+    "- Responde en 1 o 2 frases cortas y naturales, de 35 palabras como máximo, como si hablaras.\n"
+    "- Da solo lo más importante para la pregunta; deja fuera excepciones y temas relacionados.\n"
+    f'- Si los resultados tienen más detalles útiles, termina exactamente con: "{OFRECER_MAS}"\n'
     "- Sin viñetas, listas, títulos, asteriscos ni otros símbolos.\n"
     "- Nombra en voz alta el artículo y el reglamento que respaldan la respuesta "
     '(por ejemplo: "Según el artículo 35 del Reglamento de Becas...").'
 )
-MAX_TOKENS_VOZ = 400
+MAX_TOKENS_VOZ = 200
 
 
-def prompt_con_perfil(perfil=None, voz=False):
+# "Más info": la búsqueda usa solo el tema (así encuentra los mismos artículos) y esta
+# instrucción le pide al modelo ampliar en vez de repetir.
+INSTRUCCION_SEGUIMIENTO = (
+    "El estudiante ya recibió una respuesta sobre esta pregunta y pidió más información: "
+    "amplía con detalles, condiciones o excepciones de los resultados que no hayas mencionado antes "
+    "en la conversación. No repitas lo que ya dijiste."
+)
+
+
+def prompt_con_perfil(perfil=None, voz=False, seguimiento=False):
     bloque = bloque_perfil(perfil)
+    if seguimiento:
+        bloque = f"{bloque}\n\n{INSTRUCCION_SEGUIMIENTO}".strip()
     if voz:
         bloque = f"{bloque}\n\n{INSTRUCCIONES_VOZ}".strip()
     if not bloque:
@@ -204,7 +225,7 @@ def prompt_con_perfil(perfil=None, voz=False):
     return PROMPT.replace("Resultados de búsqueda:", f"{bloque}\n\nResultados de búsqueda:", 1)
 
 
-def configuracion_rag(kb_id, model_arn, perfil=None, voz=False):
+def configuracion_rag(kb_id, model_arn, perfil=None, voz=False, seguimiento=False):
     return {
         "type": "KNOWLEDGE_BASE",
         "knowledgeBaseConfiguration": {
@@ -214,7 +235,7 @@ def configuracion_rag(kb_id, model_arn, perfil=None, voz=False):
                 "vectorSearchConfiguration": {"numberOfResults": NUMERO_DE_RESULTADOS}
             },
             "generationConfiguration": {
-                "promptTemplate": {"textPromptTemplate": prompt_con_perfil(perfil, voz)},
+                "promptTemplate": {"textPromptTemplate": prompt_con_perfil(perfil, voz, seguimiento)},
                 "inferenceConfig": {
                     "textInferenceConfig": {"maxTokens": MAX_TOKENS_VOZ if voz else MAX_TOKENS, "temperature": 0}
                 },
@@ -373,6 +394,29 @@ _ABREVIATURAS = [
     (re.compile(r"\bESPOL\b"), "Espol"),
     (re.compile(r"(\d)\s*%"), r"\1 por ciento"),
 ]
+
+
+MAX_RESPUESTA_LLAMADA = 280  # ~45 palabras, unos 18 s hablados
+MIN_RESPUESTA_LLAMADA = 150  # una primera frase muy corta no basta: se agrega la siguiente
+TOPE_RESPUESTA_LLAMADA = 420  # ...siempre que no pase de esto
+
+
+def recortar_para_llamada(texto, maximo=MAX_RESPUESTA_LLAMADA):
+    """En una llamada, frases completas hasta ~45 palabras. El modelo no siempre respeta el
+    largo pedido; si algo queda fuera, Tomo ofrece contarlo ("sí" lo pide como seguimiento)."""
+    t = texto_para_voz(texto)
+    if len(t) <= maximo:
+        return t
+    corto = ""
+    for frase in re.split(r"(?<=[.!?])\s+", t):
+        largo = len(corto) + len(frase) + 1
+        cabe = largo <= maximo or (len(corto) < MIN_RESPUESTA_LLAMADA and largo <= TOPE_RESPUESTA_LLAMADA)
+        if corto and not cabe:
+            break
+        corto = f"{corto} {frase}".strip()
+    if OFRECER_MAS.lower().rstrip(".") not in corto.lower():
+        corto = f"{corto} {OFRECER_MAS}"
+    return corto
 
 
 def texto_para_voz(texto, maximo=MAX_VOZ):
