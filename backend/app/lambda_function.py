@@ -42,6 +42,7 @@ from rag import (
     necesita_citas_de_respaldo,
     recortar_para_llamada,
     texto_para_voz,
+    tipo_de_charla,
 )
 
 try:  # boto3/botocore vienen incluidos en el runtime de Lambda.
@@ -156,6 +157,8 @@ def consultar(pregunta, session_id=None, perfil=None, voz=False, canal="web", an
                 "citas": [],
                 "sessionId": session_id,
                 "tema": anterior,
+                # Despedida: la llamada web cuelga después de decirla.
+                "fin": tipo_de_charla(pregunta) == "adios",
             }
         tema, consulta, seguimiento = pregunta, pregunta, False
     consulta = con_terminos_del_reglamento(consulta)

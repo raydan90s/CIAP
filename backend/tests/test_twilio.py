@@ -270,6 +270,11 @@ class Telefono(Base):
         r = lf.lambda_handler(evento("/twilio/voz", {"CallSid": "CA1", "SpeechResult": "Chao"}, "s=x&n=0&t=becas&m=1"), None)
         self.assertIn("<Hangup/>", r["body"])
 
+    def test_despedida_larga_cuelga(self):
+        r = lf.lambda_handler(evento("/twilio/voz", {"CallSid": "CA1", "SpeechResult": "No, no pasa nada, ya podemos dejarlo hasta aquí."}, "s=x&n=0"), None)
+        self.assertIn("Hasta luego", r["body"])
+        self.assertIn("<Hangup/>", r["body"])
+
     def test_una_pregunta_que_empieza_con_no_no_cuelga(self):
         for frase in ["No puedo pagar la matrícula, ¿qué hago?", "Nada de lo que estudié cuenta?"]:
             self.assertIsNone(ct.DESPEDIDA.match(frase), frase)

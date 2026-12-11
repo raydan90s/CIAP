@@ -18,6 +18,25 @@ export const FRASES = {
   error: 'Perdón, no pude consultar los reglamentos. ¿Me lo repites?',
 }
 
+// Palabras de charla: si TODO lo dicho son estas, Tomo no va a buscar en el reglamento y no
+// tiene sentido decir "déjame revisar el reglamento". "sí" no está: pide ampliar y sí busca.
+const PALABRAS_CHARLA = new Set(
+  (
+    'hola holi buenas buenos dias tardes noches hey que tal saludos tomo como estas estás gracias muchas mil ' +
+    'chao chau adios hasta luego pronto nos vemos bye no ok okay listo perfecto entendido entiendo vale ' +
+    'bueno de acuerdo ya tranquilo te preocupes pasa nada mas por ahora asi estoy esta bien eso es todo ' +
+    'seria me quedo claro excelente genial amable expliques necesito hace falta podemos dejarlo terminar ' +
+    'cortar aqui ahi la conversacion llamada cuelga colgar puedes la tu ayuda informacion'
+  ).split(' '),
+)
+const sinTildes = (t) => t.normalize('NFD').replace(/[̀-ͯ]/g, '')
+
+/** "Hola", "no, gracias", "ya podemos dejarlo aquí": solo charla, no una pregunta. */
+export function esCharla(texto) {
+  const palabras = sinTildes(texto.toLowerCase()).replace(/[^a-zñ ]/g, ' ').split(/\s+/).filter(Boolean)
+  return palabras.length > 0 && palabras.length <= 14 && palabras.every((p) => PALABRAS_CHARLA.has(p))
+}
+
 // Las frases fijas se piden una sola vez por visita.
 const cache = new Map()
 export function audioDeFrase(texto) {

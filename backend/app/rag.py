@@ -47,6 +47,26 @@ CHARLA = [
                 r"|entiendo|vale|de acuerdo|ya entend[ií])( tomo)?$"), "listo"),
 ]
 
+# Cierres naturales, sobre todo en llamadas: "no te preocupes, no me expliques más",
+# "no, así estoy bien", "ya podemos dejarlo hasta aquí". El mensaje tiene que estar hecho SOLO
+# de estas frases; con cualquier palabra de un tema ("no puedo pagar la matrícula") se busca.
+_CORTESIA = (
+    r"no|s[ií]|gracias|muchas gracias|tomo|ok|okay|listo|perfecto|entendido|entiendo|vale|bueno"
+    r"|de acuerdo|ya entend[ií]|tranquilo|te preocupes|pasa nada|nada|nada m[aá]s|por ahora|ya"
+    r"|as[ií] est(oy|[aá])( bien)?|est(oy|[aá]) bien|eso es todo|eso ser[ií]a todo|ya est[aá]"
+    r"|no me expliques m[aá]s|no (necesito|hace falta|es necesario|quiero)( nada)? m[aá]s"
+    r"|ya me qued[oó] claro|me qued[oó] claro|todo claro|muy amable|excelente|genial"
+    r"|por (la|tu) (informaci[oó]n|ayuda)"
+)
+_FIN = (
+    r"chao|chau|adi[oó]s|hasta luego|hasta pronto|nos vemos|bye|cuelga|puedes colgar|colgamos"
+    r"|(ya )?podemos (dejarlo|terminar|cortar)( (aqu[ií]|ah[ií]))?|dejarlo (hasta )?(aqu[ií]|ah[ií])"
+    r"|hasta aqu[ií]( la (llamada|conversaci[oó]n))?|la (llamada|conversaci[oó]n)"
+    r"|terminar( la (llamada|conversaci[oó]n))?"
+)
+CIERRE = re.compile(rf"^(?:(?:{_FIN}|{_CORTESIA})(?: |$))+$")
+CIERRE_FIN = re.compile(rf"(?:^| )(?:{_FIN})(?: |$)")
+
 # Piden seguir con el tema anterior: "más info", "necesito más información", "explícame más".
 SEGUIMIENTO = re.compile(
     r"^((y )?(necesito|quiero|quisiera|dame|dime|me das|puedes darme|me puedes dar)( un poco de)? )?"
@@ -109,15 +129,30 @@ def con_terminos_del_reglamento(pregunta):
     return f"{pregunta} (en el reglamento: {'; '.join(extras)})" if extras else pregunta
 
 
+def tipo_de_charla(pregunta):
+    """"saludo", "gracias", "adios", "listo"... si el mensaje es solo charla; si no, None."""
+    texto = _normalizar(pregunta)
+    if not texto or len(texto) > 90:
+        return None
+    if len(texto) <= 40:
+        for patron, tipo in CHARLA:
+            if patron.match(texto):
+                return tipo
+    if es_seguimiento(texto):  # "sí" / "claro" piden más; no son un cierre
+        return None
+    if CIERRE.match(texto):
+        if CIERRE_FIN.search(texto):
+            return "adios"
+        return "gracias" if "gracias" in texto else "listo"
+    return None
+
+
 def charla_breve(pregunta):
     """Respuesta fija si el mensaje es solo un saludo, agradecimiento o despedida; si no, None."""
-    texto = _normalizar(pregunta)
-    if not texto or len(texto) > 40:
+    tipo = tipo_de_charla(pregunta)
+    if not tipo:
         return None
-    for patron, tipo in CHARLA:
-        if patron.match(texto):
-            return RESPUESTAS_CHARLA[tipo].replace("{saludo}", _saludo_espejo(texto))
-    return None
+    return RESPUESTAS_CHARLA[tipo].replace("{saludo}", _saludo_espejo(_normalizar(pregunta)))
 
 PROMPT = """Eres el asistente de reglamentos de la ESPOL. Respondes preguntas de estudiantes.
 

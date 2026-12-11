@@ -359,6 +359,28 @@ class Charla(unittest.TestCase):
         self.assertTrue(r["sinInformacion"])
         self.assertIsNone(r["sessionId"])
 
+    def test_cierres_naturales_no_buscan(self):
+        from rag import tipo_de_charla
+        casos = {
+            "no así estoy": "listo",
+            "no te preocupes no me expliques más": "listo",
+            "no no pasa nada ya podemos dejarlo hasta aquí la conversación": "adios",
+            "ya podemos terminar la llamada": "adios",
+            "gracias por la información": "gracias",
+            "nada más por ahora": "listo",
+        }
+        for texto, tipo in casos.items():
+            self.assertEqual(tipo_de_charla(texto), tipo, texto)
+        for texto in ["no puedo pagar la matrícula", "no entiendo el artículo 29", "quiero terminar la carrera", "no tengo beca", "sí"]:
+            self.assertIsNone(tipo_de_charla(texto), texto)
+
+    def test_despedida_avisa_fin_a_la_llamada(self):
+        lf._clientes["bedrock-agent-runtime"] = ClienteFalso([])
+        r = json.loads(lf.lambda_handler(evento("/preguntar", {"pregunta": "ya podemos dejarlo hasta aquí"}), None)["body"])
+        self.assertTrue(r["fin"])
+        r = json.loads(lf.lambda_handler(evento("/preguntar", {"pregunta": "hola"}), None)["body"])
+        self.assertFalse(r["fin"])
+
     def test_mas_info_sin_tema_pregunta_cual(self):
         falso = ClienteFalso([])
         lf._clientes["bedrock-agent-runtime"] = falso

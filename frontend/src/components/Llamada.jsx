@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion, useMotionValue, useReducedMotion, useSpring, useTransform } from 'framer-motion'
 import { ArrowUpRight, Hand, Mic, MicOff, PhoneOff } from 'lucide-react'
-import { FRASES, audioDeFrase, escuchar, esperar, nivelDe, reproducir } from '../lib/llamada.js'
+import { FRASES, audioDeFrase, esCharla, escuchar, esperar, nivelDe, reproducir } from '../lib/llamada.js'
 import { nombreCorto } from '../lib/reglamentos.js'
 import { paginas } from '../lib/formato.js'
 import Tomo from './Tomo.jsx'
@@ -158,10 +158,13 @@ export default function Llamada({ onColgar, onPreguntar, onFuente, abrirFuenteSo
         setTurno({ pregunta: texto })
         setSubtitulo('')
         // Si la búsqueda tarda, Tomo lo dice (como una persona que hojea el reglamento).
+        // Con un saludo o un "no, gracias" no hay búsqueda: no se dice nada.
         let relleno = null
-        const temporizador = setTimeout(() => {
-          relleno = decir(al(FRASES.relleno), { estadoDurante: 'pensando', mostrar: false })
-        }, 900)
+        const temporizador = esCharla(texto)
+          ? null
+          : setTimeout(() => {
+              relleno = decir(al(FRASES.relleno), { estadoDurante: 'pensando', mostrar: false })
+            }, 1200)
         let r = null
         try {
           r = await preguntarRef.current(texto)
@@ -184,6 +187,11 @@ export default function Llamada({ onColgar, onPreguntar, onFuente, abrirFuenteSo
         const voz = reproducir(r.audio, r.respuesta, { ctx, analizador: salida })
         actual.current = voz.detener
         await voz.promesa
+        if (r.fin) {
+          // "Ya podemos dejarlo hasta aquí": Tomo ya se despidió, se cuelga.
+          if (vivo) colgarRef.current()
+          return
+        }
         await esperar(250)
       }
     }

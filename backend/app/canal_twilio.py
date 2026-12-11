@@ -313,6 +313,8 @@ def llamada(event, consultar, ErrorConsulta, log):
     except ErrorConsulta:
         return twiml(_escuchar(url_base, sesion, 0, FALLO + " " + OTRA_PREGUNTA, tema))
     respuesta = texto_para_voz(cuerpo["respuesta"]) or NO_ENCONTRE
+    if cuerpo.get("fin"):  # "ya podemos dejarlo hasta aquí": se despide y cuelga
+        return twiml(_decir(respuesta) + "<Hangup/>")
     # Si Tomo ya ofreció contar más, no se agrega otra pregunta encima.
     ofrecio = OFRECIO_MAS.search(respuesta[-80:]) is not None
     return twiml(_decir(respuesta) + _escuchar(
