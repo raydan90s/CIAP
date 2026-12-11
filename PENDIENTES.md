@@ -8,7 +8,7 @@
 | ✔ | Tarea | Quién | Detalle |
 |---|---|---|---|
 | ☐ | **Video de 3 a 5 minutos** | | Guion sugerido abajo. Grabar sobre la página en vivo, no en modo demo. |
-| ☐ | **Revisar las diapositivas** | | [Figma Slides](https://www.figma.com/slides/qYsRb17nv6xCdyDkTQPn1Z) · 12 diapositivas. Ver "Ajustes a las diapositivas" abajo. |
+| ☐ | **Revisar las diapositivas** | | [Figma Slides](https://www.figma.com/slides/qYsRb17nv6xCdyDkTQPn1Z) · 13 diapositivas. Ver "Ajustes a las diapositivas" abajo. |
 | ☐ | **Ensayo de la presentación** | | Cronometrar: 3 a 5 minutos + preguntas. Repartir quién presenta cada parte. |
 | ☐ | **Presupuesto de USD 10 con alertas al 50, 75 y 100 %** | | Falta el correo de cada integrante para las alertas. Se crea con la CLI en 1 minuto. |
 | ☐ | **README final** | | Ya actualizado (Tomo, 4 reglamentos, voz, 25/26). Falta poner los **roles** del equipo (dos dicen "por decidir"). |
@@ -23,7 +23,9 @@
 | ☑ | **Volver a subir Disciplina, Becas y Admisión** | Se corrigió la división por artículos (los títulos de capítulo con número romano se colaban en el artículo anterior, por ejemplo "CAPITULO XVI…" al final del Art. 35 de Becas). Sync de `ingesta/salida/reglamento-de-{disciplina,becas,admision}` a S3 con `--delete` y una ingesta a la vez: `VIFKYMWF02`, `NOIRYHDU6F`, `YJITMO7VF8`. |
 | ☑ | **Repetir la evaluación** | 10-dic: sigue en 25/26 y 0/6 alucinaciones (la falla ahora es la #10). El README y la diapositiva 7 siguen siendo correctos. |
 | ☑ | **Subir los cambios a GitHub** (push a `main`) | Tema negro, Biblioteca plegable, corrección de la división, "Llamar a Tomo", README, plantilla SAM. Amplify publica solo. |
-| ☑ | **WhatsApp, SMS y teléfono con Twilio** | Desplegado el 10-dic en +1 945 334 8330. Falta probar desde un celular y poner `…/twilio/voz` en Voice → "A call comes in". |
+| ☑ | **WhatsApp con Twilio** | Desplegado y probado desde un celular el 10-dic en +1 945 334 8330: responde con citas (5 citas en 3,8 s) y recuerda la conversación ("¿enserio?"). Pasos en el README, sección "Configurar WhatsApp, SMS y llamadas". |
+| ☐ | **Llamadas al 945** | Twilio → Phone Numbers → 945 → Voice → "A call comes in" → `https://d57vsu3x40.execute-api.us-east-1.amazonaws.com/twilio/voz` (POST). Después, llamar y probar. |
+| ☐ | **Foto y descripción de Tomo en WhatsApp** | Subir `docs/marca/tomo-perfil-blanco.png` en el sender de Twilio. |
 | ☐ | **Cambiar el Auth Token de Twilio** después de la presentación | Se pegó en un chat. Twilio → Account → API keys & tokens, actualizar `material/twilio.txt` y volver a correr `desplegar.py`. |
 | ☐ | SMS a números de EE. UU. | Requiere el registro A2P 10DLC de Twilio; WhatsApp y llamadas no lo necesitan. |
 | ☐ | Actualizar `docs/CONTEXTO.md` | Las secciones 6 y 7 (estado y plan) quedaron viejas. |
@@ -54,7 +56,8 @@
 ## 🖼️ Ajustes a las diapositivas
 
 - **Diapositivas 5 y 8** muestran Polly y "Llamar a Tomo" como funciones hechas: confirmar después de desplegarla.
-- **Diapositiva 9** dice "presupuesto de USD 10 con alertas": crearlo antes de presentar.
-- **Diapositiva 11** no tiene roles; agregarlos cuando se decidan.
+- **Twilio (10-dic):** nueva **diapositiva 9** "Un cerebro, tres canales" (web, WhatsApp, teléfono, con el chat real de WhatsApp sobre becas); la 5 tiene el nodo Twilio → `/twilio` y la 13 el número +1 945 334 8330. Si al final no se configuran las llamadas al 945, quitar la fila "Teléfono" de la 9 y "teléfono" de la 5.
+- **Diapositiva 10** dice "presupuesto de USD 10 con alertas": crearlo antes de presentar.
+- **Diapositiva 12** no tiene roles; agregarlos cuando se decidan.
 - **Diapositiva 7** (25/26): actualizar si la nueva evaluación cambia el número.
 - Faltan notas del orador; opcional: un código QR a la página en la portada o el cierre.

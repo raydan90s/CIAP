@@ -185,6 +185,38 @@ python backend/desplegar.py --kb-id 5JVKQP5UAU --modelo haiku-4-5 \
 # El frontend se publica solo en cada push a main (AWS Amplify conectado a GitHub, ver amplify.yml)
 ```
 
+### Configurar WhatsApp, SMS y llamadas (Twilio)
+
+El canal usa un número propio de Twilio (+1 945 334 8330), no el sandbox. No hace falta una app
+de Meta propia: Twilio registra el número como *WhatsApp sender* dentro de su propia cuenta de
+WhatsApp Business (WABA "AI BOTS – Twilio, Inc"), donde aparece con el nombre **Tomo**.
+
+1. **Token.** Guardar el Auth Token de la cuenta en `material/twilio.txt` como
+   `TWILIO_AUTH_TOKEN=...` (está en `.gitignore`) y correr `backend/desplegar.py`. Sin token,
+   `/twilio/*` responde 503; con una firma inválida, 403.
+2. **Registrar el número en WhatsApp.** Twilio → Messaging → Senders → WhatsApp senders → *Create
+   new sender* → el número 945. Antes de registrar, **vaciar el webhook de SMS del número**
+   (Phone Numbers → 945 → Messaging): Meta manda el código de verificación por SMS, y si el webhook
+   apunta a Tomo el código se pierde en la Lambda.
+3. **Webhook de WhatsApp.** En el *sender* (no en el número):
+   `https://d57vsu3x40.execute-api.us-east-1.amazonaws.com/twilio/whatsapp`, método **POST**.
+   Al principio pueden pasar unos minutos en que algunos mensajes no llegan.
+4. **Llamadas.** Phone Numbers → 945 → Voice → *A call comes in* → Webhook
+   `https://d57vsu3x40.execute-api.us-east-1.amazonaws.com/twilio/voz`, **POST**.
+5. **SMS (opcional).** El mismo webhook de WhatsApp sirve para SMS, pero enviar SMS a números de
+   EE. UU. requiere el registro A2P 10DLC.
+6. **Perfil.** En el sender: foto `docs/marca/tomo-perfil-blanco.png`, descripción y el enlace al sitio.
+
+Escribir "nuevo" en el chat borra la memoria de la conversación (se guarda 12 horas en
+`sesiones-canales-grupo10`, con el número cifrado con HMAC).
+
+Para ver si llegan los mensajes:
+
+```bash
+MSYS_NO_PATHCONV=1 aws logs tail /aws/lambda/asistente-reglamentos --follow --format short | grep '"canal"'
+# cada mensaje registra {"evento":"pregunta" | "charla", "canal":"whatsapp" | "sms" | "telefono", ...}
+```
+
 ### Evaluar el chatbot desplegado
 
 ```bash
