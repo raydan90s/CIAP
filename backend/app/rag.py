@@ -28,7 +28,13 @@ RESPUESTA_GENERICA_BEDROCK = re.compile(r"unable to assist you with this request
 _SALUDO = r"(hola|holi|buen[oa]s?( d[ií]as| tardes| noches)?|hey|qu[eé] tal|saludos|hello|hi)"
 _GRACIAS = r"(gracias|muchas gracias|mil gracias|grac[ií]as tomo|thanks|ok gracias|listo gracias|perfecto gracias)"
 _ADIOS = r"(chao|chau|adi[oó]s|hasta luego|nos vemos|bye)"
-_QUIEN = r"(qui[eé]n eres|qu[eé] eres|qu[eé] haces|qu[eé] puedes hacer|c[oó]mo funcionas|ayuda)"
+_QUIEN = (
+    r"(qui[eé]n eres|qu[eé] eres|qu[eé] haces|qu[eé] puedes hacer|c[oó]mo funcionas|ayuda"
+    r"|c[oó]mo te llamas|cu[aá]l es tu nombre|tu nombre"
+    r"|(de|sobre) qu[eé] (puedes|sabes) hablar|(de|sobre) qu[eé] sabes|qu[eé] sabes"
+    r"|en qu[eé] (me )?puedes ayudar(me)?|qu[eé] temas (tienes|conoces|sabes))"
+)
+_COMO_ESTAS = r"(c[oó]mo est[aá]s|c[oó]mo vas|c[oó]mo te va|qu[eé] tal est[aá]s)"
 # Piden ayuda sin decir el tema: "necesito información", "tengo una duda".
 _VAGO = (
     r"((necesito|quiero|quisiera|busco)( una| un poco de)? (informaci[oó]n|info\w*|ayuda)"
@@ -37,6 +43,7 @@ _VAGO = (
     r"|quiero (preguntar|saber) algo)( por favor)?"
 )
 CHARLA = [
+    (re.compile(rf"^({_SALUDO} )?(tomo )?{_COMO_ESTAS}( tomo)?$"), "como_estas"),
     (re.compile(rf"^{_SALUDO}( tomo)?$"), "saludo"),
     (re.compile(rf"^{_GRACIAS}( tomo)?$"), "gracias"),
     (re.compile(rf"^{_ADIOS}( tomo)?$"), "adios"),
@@ -56,7 +63,7 @@ _CORTESIA = (
     r"|as[ií] est(oy|[aá])( bien)?|est(oy|[aá]) bien|eso es todo|eso ser[ií]a todo|ya est[aá]"
     r"|no me expliques m[aá]s|no (necesito|hace falta|es necesario|quiero)( nada)? m[aá]s"
     r"|ya me qued[oó] claro|me qued[oó] claro|todo claro|muy amable|excelente|genial"
-    r"|por (la|tu) (informaci[oó]n|ayuda)"
+    r"|por (la|tu) (informaci[oó]n|ayuda)|la verdad|de verdad|en verdad|en realidad|todo bien|as[ií] nom[aá]s"
 )
 _FIN = (
     r"chao|chau|adi[oó]s|hasta luego|hasta pronto|nos vemos|bye|cuelga|puedes colgar|colgamos"
@@ -64,6 +71,7 @@ _FIN = (
     r"|hasta aqu[ií]( la (llamada|conversaci[oó]n))?|la (llamada|conversaci[oó]n)"
     r"|terminar( la (llamada|conversaci[oó]n))?"
 )
+MULETILLA = re.compile(r"^((dale|ok|okay|bueno|oye|mira|entonces|y|ya|ah|eh|este) )+")
 CIERRE = re.compile(rf"^(?:(?:{_FIN}|{_CORTESIA})(?: |$))+$")
 CIERRE_FIN = re.compile(rf"(?:^| )(?:{_FIN})(?: |$)")
 
@@ -89,6 +97,7 @@ TERMINOS = [
 ]
 RESPUESTAS_CHARLA = {
     "saludo": "{saludo} Soy Tomo, ¡qué gusto saludarte! ¿En qué te puedo ayudar hoy?",
+    "como_estas": "{saludo} Muy bien, gracias por preguntar. Soy Tomo, ¿en qué te puedo ayudar hoy con los reglamentos?",
     "quien": (
         "¡Hola! Soy Tomo, tu asistente de reglamentos de ESPOL. Te ayudo con cualquier duda sobre "
         "Grado, Disciplina, Becas y Admisión, y siempre te digo el artículo y la página donde está "
@@ -134,10 +143,13 @@ def tipo_de_charla(pregunta):
     texto = _normalizar(pregunta)
     if not texto or len(texto) > 90:
         return None
-    if len(texto) <= 40:
-        for patron, tipo in CHARLA:
-            if patron.match(texto):
-                return tipo
+    # "Dale, ¿de qué puedes hablar?", "ok, ¿cómo te llamas?": la muletilla del inicio no cuenta.
+    sin_muletilla = MULETILLA.sub("", texto) or texto
+    for candidato in dict.fromkeys((texto, sin_muletilla)):
+        if len(candidato) <= 40:
+            for patron, tipo in CHARLA:
+                if patron.match(candidato):
+                    return tipo
     if es_seguimiento(texto):  # "sí" / "claro" piden más; no son un cierre
         return None
     if CIERRE.match(texto):

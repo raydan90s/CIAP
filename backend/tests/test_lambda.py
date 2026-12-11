@@ -359,6 +359,15 @@ class Charla(unittest.TestCase):
         self.assertTrue(r["sinInformacion"])
         self.assertIsNone(r["sessionId"])
 
+    def test_preguntas_sobre_tomo_no_buscan(self):
+        from rag import tipo_de_charla
+        for texto in ["hola cómo te llamas", "¿cuál es tu nombre?", "¿quién eres?", "dale, ¿de qué puedes hablar?",
+                      "ok, ¿en qué me puedes ayudar?", "¿qué temas sabes?"]:
+            self.assertEqual(tipo_de_charla(texto), "quien", texto)
+        for texto in ["hola, ¿cómo estás?", "buenas noches tomo, ¿cómo estás?", "¿cómo vas?"]:
+            self.assertEqual(tipo_de_charla(texto), "como_estas", texto)
+        self.assertTrue(charla_breve("buenas noches, ¿cómo estás?").startswith("¡Buenas noches! Muy bien"))
+
     def test_cierres_naturales_no_buscan(self):
         from rag import tipo_de_charla
         casos = {
@@ -368,6 +377,8 @@ class Charla(unittest.TestCase):
             "ya podemos terminar la llamada": "adios",
             "gracias por la información": "gracias",
             "nada más por ahora": "listo",
+            "no nada la verdad sí está bien": "listo",
+            "no, todo bien": "listo",
         }
         for texto, tipo in casos.items():
             self.assertEqual(tipo_de_charla(texto), tipo, texto)

@@ -26,7 +26,8 @@ const PALABRAS_CHARLA = new Set(
     'chao chau adios hasta luego pronto nos vemos bye no ok okay listo perfecto entendido entiendo vale ' +
     'bueno de acuerdo ya tranquilo te preocupes pasa nada mas por ahora asi estoy esta bien eso es todo ' +
     'seria me quedo claro excelente genial amable expliques necesito hace falta podemos dejarlo terminar ' +
-    'cortar aqui ahi la conversacion llamada cuelga colgar puedes la tu ayuda informacion'
+    'cortar aqui ahi la conversacion llamada cuelga colgar puedes la tu ayuda informacion ' +
+    'llamas nombre cual vas va quien eres verdad realidad todo sabes hablar sobre temas oye mira'
   ).split(' '),
 )
 const sinTildes = (t) => t.normalize('NFD').replace(/[̀-ͯ]/g, '')
