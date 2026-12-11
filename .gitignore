@@ -20,3 +20,6 @@ ingesta/salida/
 
 # material de referencia local (PDFs de la guía y chats de WhatsApp)
 material/
+
+# Material crudo y exportaciones del video (pesado, con voces y fotos)
+video/

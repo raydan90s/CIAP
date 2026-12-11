@@ -7,8 +7,8 @@
 
 | ✔ | Tarea | Quién | Detalle |
 |---|---|---|---|
-| ☐ | **Video de 3 a 5 minutos** | | Guion sugerido abajo. Grabar sobre la página en vivo, no en modo demo. |
-| ☐ | **Revisar las diapositivas** | | [Figma Slides](https://www.figma.com/slides/qYsRb17nv6xCdyDkTQPn1Z) · 13 diapositivas. Ver "Ajustes a las diapositivas" abajo. |
+| ☐ | **Video de 3 a 5 minutos** | | Guion final en [`docs/guion.md`](docs/guion.md) y para imprimir en [`docs/guion-grabacion.pdf`](docs/guion-grabacion.pdf): cada uno se graba con el celular, mostrando su cara, y sube los archivos a Google Drive; las pantallas y la edición las hacemos nosotros. |
+| ☐ | **Revisar las diapositivas** | | [Figma Slides](https://www.figma.com/slides/qYsRb17nv6xCdyDkTQPn1Z) · 12 diapositivas visibles (+1 oculta). Ver "Ajustes a las diapositivas" abajo. |
 | ☐ | **Ensayo de la presentación** | | Cronometrar: 3 a 5 minutos + preguntas. Repartir quién presenta cada parte. |
 | ☐ | **Presupuesto de USD 10 con alertas al 50, 75 y 100 %** | | Falta el correo de cada integrante para las alertas. Se crea con la CLI en 1 minuto. |
 | ☐ | **README final** | | Ya actualizado (Tomo, 4 reglamentos, voz, 25/26). Falta poner los **roles** del equipo (dos dicen "por decidir"). |
@@ -58,6 +58,7 @@
 - **Diapositivas 5 y 8** muestran Polly y "Llamar a Tomo" como funciones hechas: confirmar después de desplegarla.
 - **Twilio (10-dic):** nueva **diapositiva 9** "Un cerebro, tres canales" (web, WhatsApp, teléfono, con el chat real de WhatsApp sobre becas); la 5 tiene el nodo Twilio → `/twilio` y la 13 el número +1 945 334 8330. Si al final no se configuran las llamadas al 945, quitar la fila "Teléfono" de la 9 y "teléfono" de la 5.
 - **Diapositiva 10** dice "presupuesto de USD 10 con alertas": crearlo antes de presentar.
-- **Diapositiva 12** no tiene roles; agregarlos cuando se decidan.
+- **"Lo que se rompió"** está oculta (se salta al presentar): queda como respaldo si el jurado pregunta por los problemas. Se ven 12 diapositivas.
+- **Diapositiva del equipo** (11 / 12) no tiene roles; agregarlos cuando se decidan.
 - **Diapositiva 7** (25/26): actualizar si la nueva evaluación cambia el número.
 - Faltan notas del orador; opcional: un código QR a la página en la portada o el cierre.
