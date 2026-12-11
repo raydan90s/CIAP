@@ -186,6 +186,20 @@ def consultar(pregunta, session_id=None, perfil=None, voz=False, canal="web", an
             raise ErrorConsulta() from error2
 
     cuerpo = armar_respuesta(resultado)
+    reintento_sin_sesion = False
+    if cuerpo["sinInformacion"] and "sessionId" in parametros:
+        # Una sesión con negativas previas hace que Bedrock siga negándose ("unable to assist")
+        # aunque la búsqueda traiga los artículos justos: se prueba una vez sin el historial.
+        parametros.pop("sessionId")
+        try:
+            otro = armar_respuesta(bedrock.retrieve_and_generate(**parametros))
+            reintento_sin_sesion = True
+            if not otro["sinInformacion"]:
+                cuerpo = otro
+        except ClientError as error:
+            log("error_bedrock", detalle=str(error), reintentoSinSesion=True)
+    if cuerpo["sinInformacion"]:
+        cuerpo["sessionId"] = None  # la próxima pregunta empieza sin esta negativa en el historial
     respaldo = False
     if necesita_citas_de_respaldo(cuerpo):
         try:
@@ -205,6 +219,7 @@ def consultar(pregunta, session_id=None, perfil=None, voz=False, canal="web", an
         citas=len(cuerpo["citas"]),
         sinInformacion=cuerpo["sinInformacion"],
         citasDeRespaldo=respaldo,
+        reintentoSinSesion=reintento_sin_sesion,
         voz=voz,
         canal=canal,
     )

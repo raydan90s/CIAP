@@ -340,6 +340,25 @@ class Charla(unittest.TestCase):
         self.assertFalse(r["sinInformacion"])
         self.assertEqual(r["tema"], "becas")
 
+    def test_negativa_con_sesion_se_reintenta_sin_sesion(self):
+        os.environ.update(KB_ID="kb", MODEL_ARN="arn")
+        negativa = {"output": {"text": "Sorry, I am unable to assist you with this request."}, "citations": [], "sessionId": "vieja"}
+        falso = ClienteFalso([negativa, RESULTADO_BEDROCK])
+        lf._clientes["bedrock-agent-runtime"] = falso
+        r = json.loads(lf.lambda_handler(evento("/preguntar", {"pregunta": "¿cómo funcionan las becas?", "sessionId": "vieja"}), None)["body"])
+        self.assertEqual(falso.llamadas[0]["sessionId"], "vieja")
+        self.assertNotIn("sessionId", falso.llamadas[1])
+        self.assertFalse(r["sinInformacion"])
+        self.assertEqual(r["sessionId"], "sesion-123")
+
+    def test_sin_informacion_no_devuelve_sesion(self):
+        os.environ.update(KB_ID="kb", MODEL_ARN="arn")
+        negativa = {"output": {"text": SIN_INFORMACION}, "citations": [], "sessionId": "s1"}
+        lf._clientes["bedrock-agent-runtime"] = ClienteFalso([negativa, negativa])
+        r = json.loads(lf.lambda_handler(evento("/preguntar", {"pregunta": "¿parqueadero?", "sessionId": "s1"}), None)["body"])
+        self.assertTrue(r["sinInformacion"])
+        self.assertIsNone(r["sessionId"])
+
     def test_mas_info_sin_tema_pregunta_cual(self):
         falso = ClienteFalso([])
         lf._clientes["bedrock-agent-runtime"] = falso

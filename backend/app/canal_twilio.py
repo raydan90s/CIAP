@@ -21,6 +21,7 @@ import json
 import re
 import threading
 import time
+import urllib.error
 import urllib.request
 from urllib.parse import parse_qsl, quote, urlencode
 from xml.sax.saxutils import escape, quoteattr
@@ -151,13 +152,15 @@ def leer_sesion(ddb, tabla, clave):
 
 
 def guardar_sesion(ddb, tabla, clave, session_id, tema=None):
-    if not tabla or not session_id:
+    """Guarda lo que haya; sin sesión (p. ej. tras un "no encontré") se borra la anterior."""
+    if not tabla:
         return
-    item = {
-        "id": {"S": clave},
-        "sessionId": {"S": session_id},
-        "expira": {"N": str(int(time.time()) + HORAS_DE_MEMORIA * 3600)},
-    }
+    if not session_id and not tema:
+        borrar_sesion(ddb, tabla, clave)
+        return
+    item = {"id": {"S": clave}, "expira": {"N": str(int(time.time()) + HORAS_DE_MEMORIA * 3600)}}
+    if session_id:
+        item["sessionId"] = {"S": session_id}
     if tema:
         item["tema"] = {"S": tema}
     ddb.put_item(TableName=tabla, Item=item)
@@ -175,13 +178,21 @@ def mostrar_escribiendo(cuenta, token, mensaje_sid, log, abrir=urllib.request.ur
     credenciales = base64.b64encode(f"{cuenta}:{token}".encode()).decode()
     peticion = urllib.request.Request(
         URL_ESCRIBIENDO,
-        data=json.dumps({"messageId": mensaje_sid, "channel": "whatsapp"}).encode(),
+        # "whatsapp" en minúsculas devolvió 400; el ejemplo de la documentación usa "WHATSAPP".
+        data=json.dumps({"messageId": mensaje_sid, "channel": "WHATSAPP"}).encode(),
         headers={"Authorization": f"Basic {credenciales}", "Content-Type": "application/json"},
         method="POST",
     )
     try:
         with abrir(peticion, timeout=ESPERA_ESCRIBIENDO) as respuesta:
             respuesta.read()
+    except urllib.error.HTTPError as error:
+        # El cuerpo trae el motivo (código y mensaje de Twilio), no solo "400 Bad Request".
+        try:
+            motivo = error.read().decode("utf-8", "replace")[:300]
+        except Exception:
+            motivo = ""
+        log("error_escribiendo", detalle=str(error)[:120], respuesta=motivo)
     except Exception as error:
         log("error_escribiendo", detalle=str(error)[:200])
 

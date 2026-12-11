@@ -15,6 +15,7 @@ os.environ.setdefault("MODEL_ARN", "arn:aws:bedrock:us-east-1::foundation-model/
 
 import canal_twilio as ct  # noqa: E402
 import lambda_function as lf  # noqa: E402
+from rag import SIN_INFORMACION  # noqa: E402
 from test_lambda import RESULTADO_BEDROCK, ClienteFalso  # noqa: E402
 
 TOKEN = "token-de-prueba"
@@ -122,6 +123,16 @@ class WhatsApp(Base):
         lf.lambda_handler(evento("/twilio/whatsapp", {**params, "Body": "necesito mas infor"}), None)
         self.assertIn("repruebo una materia", falso.llamadas[1]["input"]["text"])
 
+    def test_negativa_por_whatsapp_borra_la_sesion_y_guarda_el_tema(self):
+        negativa = {"output": {"text": SIN_INFORMACION}, "citations": [], "sessionId": "s2"}
+        self.bedrock(RESULTADO_BEDROCK, negativa, negativa)
+        params = {"From": "whatsapp:+593991234567", "Body": "¿Requisitos?"}
+        lf.lambda_handler(evento("/twilio/whatsapp", params), None)
+        lf.lambda_handler(evento("/twilio/whatsapp", {**params, "Body": "¿Y el parqueadero?"}), None)
+        (item,) = self.ddb.items.values()
+        self.assertNotIn("sessionId", item)
+        self.assertEqual(item["tema"]["S"], "¿Requisitos?")
+
     def test_sin_informacion_por_whatsapp_da_una_pista(self):
         cuerpo = {"respuesta": "Perdona, no encontré eso.", "sinInformacion": True, "citas": []}
         self.assertIn("con otras palabras", ct.mensaje_con_citas(cuerpo))
@@ -168,7 +179,7 @@ class WhatsApp(Base):
         ct.mostrar_escribiendo("AC1", TOKEN, "SM1", lambda *a, **k: None, abrir=abrir)
         p = enviadas[0]
         self.assertEqual(p.full_url, ct.URL_ESCRIBIENDO)
-        self.assertEqual(json.loads(p.data), {"messageId": "SM1", "channel": "whatsapp"})
+        self.assertEqual(json.loads(p.data), {"messageId": "SM1", "channel": "WHATSAPP"})
         self.assertEqual(p.get_header("Authorization"), "Basic " + base64.b64encode(f"AC1:{TOKEN}".encode()).decode())
 
     def test_si_falla_escribiendo_solo_se_registra(self):
@@ -179,6 +190,17 @@ class WhatsApp(Base):
 
         ct.mostrar_escribiendo("AC1", TOKEN, "SM1", lambda evento, **k: registros.append(evento), abrir=abrir)
         self.assertEqual(registros, ["error_escribiendo"])
+
+    def test_error_de_twilio_registra_el_motivo(self):
+        import io
+        import urllib.error
+        registros = []
+
+        def abrir(peticion, timeout):
+            raise urllib.error.HTTPError(ct.URL_ESCRIBIENDO, 400, "Bad Request", {}, io.BytesIO(b'{"message": "Invalid channel"}'))
+
+        ct.mostrar_escribiendo("AC1", TOKEN, "SM1", lambda evento, **k: registros.append(k), abrir=abrir)
+        self.assertIn("Invalid channel", registros[0]["respuesta"])
 
     def test_texto_escapado_en_xml(self):
         cuerpo = {"respuesta": "Notas < 6 & > 4", "sinInformacion": False, "citas": []}
