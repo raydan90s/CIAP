@@ -80,7 +80,9 @@ export default function App() {
       setOcupado(true)
       const inicio = performance.now()
       try {
-        const { audio, ...r } = await preguntar(pregunta, sessionId, perfilParaApi(prefs), { voz })
+        // El tema de la última respuesta: con él, "más info" sigue la conversación.
+        const anterior = mensajes.findLast((m) => m.rol === 'asistente' && m.tema)?.tema
+        const { audio, ...r } = await preguntar(pregunta, sessionId, perfilParaApi(prefs), { voz, anterior })
         const ms = Math.round(performance.now() - inicio)
         setSessionId(r.sessionId || null)
         setMensajes((lista) => lista.map((m) => (m.id === idAsistente ? { ...m, ...r, ms, estado: 'listo' } : m)))
@@ -97,7 +99,7 @@ export default function App() {
         setOcupado(false)
       }
     },
-    [ocupado, sessionId, prefs],
+    [ocupado, sessionId, prefs, mensajes],
   )
 
   const reintentar = (m) => {

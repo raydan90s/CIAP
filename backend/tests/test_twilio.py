@@ -115,6 +115,71 @@ class WhatsApp(Base):
         self.assertIn("Soy Tomo", r["body"])
         self.assertEqual(falso.llamadas, [])
 
+    def test_mas_info_por_whatsapp_sigue_el_tema(self):
+        falso = self.bedrock(RESULTADO_BEDROCK, RESULTADO_BEDROCK)
+        params = {"From": "whatsapp:+593991234567", "Body": "¿Qué pasa si repruebo una materia?"}
+        lf.lambda_handler(evento("/twilio/whatsapp", params), None)
+        lf.lambda_handler(evento("/twilio/whatsapp", {**params, "Body": "necesito mas infor"}), None)
+        self.assertIn("repruebo una materia", falso.llamadas[1]["input"]["text"])
+
+    def test_sin_informacion_por_whatsapp_da_una_pista(self):
+        cuerpo = {"respuesta": "Perdona, no encontré eso.", "sinInformacion": True, "citas": []}
+        self.assertIn("con otras palabras", ct.mensaje_con_citas(cuerpo))
+
+    def _con_escribiendo_falso(self):
+        llamadas = []
+        original = ct.mostrar_escribiendo
+        ct.mostrar_escribiendo = lambda cuenta, token, sid, log: llamadas.append((cuenta, sid))
+        self.addCleanup(setattr, ct, "mostrar_escribiendo", original)
+        return llamadas
+
+    def test_whatsapp_muestra_escribiendo(self):
+        llamadas = self._con_escribiendo_falso()
+        self.bedrock(RESULTADO_BEDROCK)
+        params = {"From": "whatsapp:+1", "Body": "¿Requisitos?", "AccountSid": "AC1", "MessageSid": "SM1"}
+        r = lf.lambda_handler(evento("/twilio/whatsapp", params), None)
+        self.assertIn("Según el Artículo 12", r["body"])
+        self.assertEqual(llamadas, [("AC1", "SM1")])
+
+    def test_sms_no_muestra_escribiendo(self):
+        llamadas = self._con_escribiendo_falso()
+        self.bedrock(RESULTADO_BEDROCK)
+        params = {"From": "+15551234567", "Body": "¿Requisitos?", "AccountSid": "AC1", "MessageSid": "SM1"}
+        lf.lambda_handler(evento("/twilio/whatsapp", params), None)
+        self.assertEqual(llamadas, [])
+
+    def test_peticion_de_escribiendo(self):
+        enviadas = []
+
+        class Respuesta:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def read(self):
+                return b'{"success": true}'
+
+        def abrir(peticion, timeout):
+            enviadas.append(peticion)
+            return Respuesta()
+
+        ct.mostrar_escribiendo("AC1", TOKEN, "SM1", lambda *a, **k: None, abrir=abrir)
+        p = enviadas[0]
+        self.assertEqual(p.full_url, ct.URL_ESCRIBIENDO)
+        self.assertEqual(json.loads(p.data), {"messageId": "SM1", "channel": "whatsapp"})
+        self.assertEqual(p.get_header("Authorization"), "Basic " + base64.b64encode(f"AC1:{TOKEN}".encode()).decode())
+
+    def test_si_falla_escribiendo_solo_se_registra(self):
+        registros = []
+
+        def abrir(peticion, timeout):
+            raise OSError("sin red")
+
+        ct.mostrar_escribiendo("AC1", TOKEN, "SM1", lambda evento, **k: registros.append(evento), abrir=abrir)
+        self.assertEqual(registros, ["error_escribiendo"])
+
     def test_texto_escapado_en_xml(self):
         cuerpo = {"respuesta": "Notas < 6 & > 4", "sinInformacion": False, "citas": []}
         self.assertEqual(ct.escape(ct.mensaje_con_citas(cuerpo)), "Notas &lt; 6 &amp; &gt; 4")

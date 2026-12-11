@@ -31,11 +31,14 @@ import canal_twilio
 
 from rag import (
     NUMERO_DE_RESULTADOS,
+    RESPUESTAS_CHARLA,
     SIN_INFORMACION,
     armar_respuesta,
     charla_breve,
     completar_citas,
+    con_terminos_del_reglamento,
     configuracion_rag,
+    es_seguimiento,
     necesita_citas_de_respaldo,
     texto_para_voz,
 )
@@ -49,6 +52,7 @@ except ImportError:  # Pruebas locales sin boto3 instalado.
 
 REGION = os.environ.get("AWS_REGION", "us-east-1")
 MAX_PREGUNTA = 1000
+MAX_TEMA = 300  # el tema anterior que manda el cliente para "más info"
 
 _clientes = {}
 
@@ -127,22 +131,35 @@ class ErrorConsulta(Exception):
     """Bedrock no pudo responder (ni reintentando sin sesión)."""
 
 
-def consultar(pregunta, session_id=None, perfil=None, voz=False, canal="web"):
+def consultar(pregunta, session_id=None, perfil=None, voz=False, canal="web", anterior=None):
     """El cerebro de Tomo, igual para todos los canales (web, llamada web, WhatsApp, SMS,
-    teléfono): charla breve o Knowledge Base, con citas de respaldo si hacen falta."""
-    charla = charla_breve(pregunta)
-    if charla:
-        log("charla", pregunta=pregunta[:60], voz=voz, canal=canal)
-        return {
-            "respuesta": charla,
-            "sinInformacion": False,
-            "segmentos": [{"texto": charla, "fuentes": []}],
-            "citas": [],
-            "sessionId": session_id,
-        }
+    teléfono): charla breve o Knowledge Base, con citas de respaldo si hacen falta.
+
+    anterior: el "tema" que devolvió la respuesta previa; con él, "más info" sigue ese tema.
+    La respuesta trae "tema" para que el canal lo guarde y lo mande en el siguiente mensaje.
+    """
+    anterior = str(anterior or "").strip()[:MAX_TEMA] or None
+    if es_seguimiento(pregunta) and anterior:
+        log("seguimiento", voz=voz, canal=canal)
+        tema, consulta = anterior, f"Dame más detalles sobre esto: {anterior}"
+    else:
+        # Sin tema previo, "más info" se responde como cualquier pedido vago.
+        charla = charla_breve(pregunta) or (RESPUESTAS_CHARLA["vago"] if es_seguimiento(pregunta) else None)
+        if charla:
+            log("charla", pregunta=pregunta[:60], voz=voz, canal=canal)
+            return {
+                "respuesta": charla,
+                "sinInformacion": False,
+                "segmentos": [{"texto": charla, "fuentes": []}],
+                "citas": [],
+                "sessionId": session_id,
+                "tema": anterior,
+            }
+        tema, consulta = pregunta, pregunta
+    consulta = con_terminos_del_reglamento(consulta)
 
     parametros = {
-        "input": {"text": pregunta},
+        "input": {"text": consulta},
         "retrieveAndGenerateConfiguration": configuracion_rag(
             os.environ["KB_ID"], os.environ["MODEL_ARN"], perfil, voz=voz
         ),
@@ -172,7 +189,7 @@ def consultar(pregunta, session_id=None, perfil=None, voz=False, canal="web"):
         try:
             busqueda = bedrock.retrieve(
                 knowledgeBaseId=os.environ["KB_ID"],
-                retrievalQuery={"text": pregunta},
+                retrievalQuery={"text": consulta},
                 retrievalConfiguration={"vectorSearchConfiguration": {"numberOfResults": NUMERO_DE_RESULTADOS}},
             )
             cuerpo = completar_citas(cuerpo, busqueda.get("retrievalResults") or [])
@@ -189,6 +206,8 @@ def consultar(pregunta, session_id=None, perfil=None, voz=False, canal="web"):
         voz=voz,
         canal=canal,
     )
+    # Si no hubo respuesta, "más info" debe seguir el tema que sí la tuvo.
+    cuerpo["tema"] = anterior if cuerpo["sinInformacion"] else tema
     return cuerpo
 
 
@@ -202,7 +221,7 @@ def preguntar(datos):
         return responder(400, {"error": f"La pregunta supera los {MAX_PREGUNTA} caracteres."})
     try:
         cuerpo = consultar(pregunta, session_id, datos.get("perfil"), voz=en_llamada,
-                           canal="llamada-web" if en_llamada else "web")
+                           canal="llamada-web" if en_llamada else "web", anterior=datos.get("anterior"))
     except ErrorConsulta:
         return responder(502, {"error": "No se pudo procesar la pregunta. Intenta de nuevo."})
     if en_llamada:

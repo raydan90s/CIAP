@@ -9,21 +9,29 @@ cómo sale la respuesta.
 
 Seguridad: cada petición trae X-Twilio-Signature (HMAC-SHA1 con el Auth Token de la cuenta).
 Sin token configurado o con firma inválida, no se responde nada.
-Privacidad: el número de teléfono nunca se guarda; la memoria de cada chat usa un HMAC del número.
+Privacidad: el número de teléfono nunca se guarda; la memoria de cada chat (sesión de Bedrock y
+el tema de la última respuesta, para "más info") usa un HMAC del número y expira en 12 h.
 """
 
 import base64
 import hashlib
 import hmac
 import os
+import json
 import re
+import threading
 import time
+import urllib.request
 from urllib.parse import parse_qsl, quote, urlencode
 from xml.sax.saxutils import escape, quoteattr
 
-from rag import SIN_INFORMACION, texto_para_voz
+from rag import NO_ENCONTRE, PISTA_NO_ENCONTRE, texto_para_voz
 
 MAX_MENSAJE = 1500  # Twilio corta en 1600 caracteres
+# "Escribiendo…" en WhatsApp (beta pública de Twilio): marca el mensaje como leído y muestra los
+# puntitos hasta que llega la respuesta o pasan 25 s.
+URL_ESCRIBIENDO = "https://messaging.twilio.com/v3/Indicators/Typing.json"
+ESPERA_ESCRIBIENDO = 3  # segundos máximos para la llamada a Twilio
 HORAS_DE_MEMORIA = 12
 VOZ_TELEFONO = "Polly.Lupe-Neural"
 IDIOMA = "es-US"
@@ -108,6 +116,8 @@ def etiqueta_cita(cita):
 def mensaje_con_citas(cuerpo, whatsapp=True, max_citas=2):
     """Respuesta + citas + enlace al PDF en la página, en el formato de un chat."""
     texto = cuerpo["respuesta"].strip()
+    if cuerpo.get("sinInformacion"):
+        texto = f"{texto} {PISTA_NO_ENCONTRE}"
     citas = [] if cuerpo.get("sinInformacion") else (cuerpo.get("citas") or [])[:max_citas]
     lineas = []
     for c in citas:
@@ -125,22 +135,26 @@ def mensaje_con_citas(cuerpo, whatsapp=True, max_citas=2):
 # ------------------------------------------------------------- memoria del chat
 
 def leer_sesion(ddb, tabla, clave):
+    """(sessionId de Bedrock, tema de la última respuesta) del chat, o (None, None)."""
     if not tabla:
-        return None
+        return None, None
     item = ddb.get_item(TableName=tabla, Key={"id": {"S": clave}}).get("Item") or {}
     if int((item.get("expira") or {}).get("N", "0")) < time.time():
-        return None
-    return (item.get("sessionId") or {}).get("S")
+        return None, None
+    return (item.get("sessionId") or {}).get("S"), (item.get("tema") or {}).get("S")
 
 
-def guardar_sesion(ddb, tabla, clave, session_id):
+def guardar_sesion(ddb, tabla, clave, session_id, tema=None):
     if not tabla or not session_id:
         return
-    ddb.put_item(TableName=tabla, Item={
+    item = {
         "id": {"S": clave},
         "sessionId": {"S": session_id},
         "expira": {"N": str(int(time.time()) + HORAS_DE_MEMORIA * 3600)},
-    })
+    }
+    if tema:
+        item["tema"] = {"S": tema}
+    ddb.put_item(TableName=tabla, Item=item)
 
 
 def borrar_sesion(ddb, tabla, clave):
@@ -149,6 +163,31 @@ def borrar_sesion(ddb, tabla, clave):
 
 
 # ------------------------------------------------------------------ WhatsApp/SMS
+
+def mostrar_escribiendo(cuenta, token, mensaje_sid, log, abrir=urllib.request.urlopen):
+    """Pide a Twilio los puntitos de "escribiendo…". Si falla, solo se registra."""
+    credenciales = base64.b64encode(f"{cuenta}:{token}".encode()).decode()
+    peticion = urllib.request.Request(
+        URL_ESCRIBIENDO,
+        data=json.dumps({"messageId": mensaje_sid, "channel": "whatsapp"}).encode(),
+        headers={"Authorization": f"Basic {credenciales}", "Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with abrir(peticion, timeout=ESPERA_ESCRIBIENDO) as respuesta:
+            respuesta.read()
+    except Exception as error:
+        log("error_escribiendo", detalle=str(error)[:200])
+
+
+def _escribiendo_en_segundo_plano(parametros, token, log):
+    cuenta, sid = parametros.get("AccountSid"), parametros.get("MessageSid")
+    if not (cuenta and sid):
+        return None
+    hilo = threading.Thread(target=mostrar_escribiendo, args=(cuenta, token, sid, log), daemon=True)
+    hilo.start()
+    return hilo
+
 
 def whatsapp(event, consultar, cliente, ErrorConsulta, log):
     token = os.environ.get("TWILIO_AUTH_TOKEN")
@@ -173,17 +212,29 @@ def whatsapp(event, consultar, cliente, ErrorConsulta, log):
         borrar_sesion(ddb, tabla, clave)
         return twiml(f"<Message>{escape(REINICIADO)}</Message>")
 
+    # Mientras Bedrock busca, el usuario ve "escribiendo…" (solo WhatsApp; SMS no tiene).
+    hilo = _escribiendo_en_segundo_plano(parametros, token, log) if es_whatsapp else None
     try:
-        session_id = leer_sesion(ddb, tabla, clave)
+        return _responder(texto, canal, es_whatsapp, ddb, tabla, clave, consultar, ErrorConsulta, log)
+    finally:
+        # La Lambda se congela al responder: el aviso tiene que salir ANTES que la respuesta,
+        # o los puntitos aparecerían después de ella.
+        if hilo:
+            hilo.join(ESPERA_ESCRIBIENDO)
+
+
+def _responder(texto, canal, es_whatsapp, ddb, tabla, clave, consultar, ErrorConsulta, log):
+    try:
+        session_id, tema = leer_sesion(ddb, tabla, clave)
     except Exception as error:  # la memoria es opcional: sin ella igual se responde
         log("error_sesion", detalle=str(error))
-        session_id = None
+        session_id, tema = None, None
     try:
-        cuerpo = consultar(texto, session_id, None, voz=False, canal=canal)
+        cuerpo = consultar(texto, session_id, None, voz=False, canal=canal, anterior=tema)
     except ErrorConsulta:
         return twiml(f"<Message>{escape(FALLO)}</Message>")
     try:
-        guardar_sesion(ddb, tabla, clave, cuerpo.get("sessionId"))
+        guardar_sesion(ddb, tabla, clave, cuerpo.get("sessionId"), cuerpo.get("tema"))
     except Exception as error:
         log("error_sesion", detalle=str(error))
     return twiml(f"<Message>{escape(mensaje_con_citas(cuerpo, whatsapp=es_whatsapp))}</Message>")
@@ -235,5 +286,5 @@ def llamada(event, consultar, ErrorConsulta, log):
         cuerpo = consultar(dicho[:1000], sesion, None, voz=True, canal="telefono")
     except ErrorConsulta:
         return twiml(_escuchar(url_base, sesion, 0, FALLO + " " + OTRA_PREGUNTA))
-    respuesta = texto_para_voz(cuerpo["respuesta"]) or SIN_INFORMACION
+    respuesta = texto_para_voz(cuerpo["respuesta"]) or NO_ENCONTRE
     return twiml(_decir(respuesta) + _escuchar(url_base, cuerpo.get("sessionId") or sesion, 0, OTRA_PREGUNTA))

@@ -13,7 +13,7 @@ os.environ.setdefault("KB_ID", "KBPRUEBA")
 os.environ.setdefault("MODEL_ARN", "arn:aws:bedrock:us-east-1::foundation-model/amazon.nova-lite-v1:0")
 
 import lambda_function as lf  # noqa: E402
-from rag import PROMPT, SIN_INFORMACION, armar_respuesta, bloque_perfil, charla_breve, prompt_con_perfil  # noqa: E402
+from rag import NO_ENCONTRE, PROMPT, SIN_INFORMACION, armar_respuesta, bloque_perfil, charla_breve, prompt_con_perfil  # noqa: E402
 
 RESPUESTA = "Según el Artículo 12, debes aprobar todas las materias. También necesitas el inglés."
 
@@ -102,7 +102,13 @@ class ArmarRespuesta(unittest.TestCase):
         r = armar_respuesta({"output": {"text": SIN_INFORMACION}, "citations": RESULTADO_BEDROCK["citations"]})
         self.assertTrue(r["sinInformacion"])
         self.assertEqual(r["citas"], [])
-        self.assertEqual(r["segmentos"], [{"texto": SIN_INFORMACION, "fuentes": []}])
+        self.assertEqual(r["segmentos"], [{"texto": NO_ENCONTRE, "fuentes": []}])
+
+    def test_sin_informacion_descarta_lo_que_el_modelo_agrega(self):
+        texto = SIN_INFORMACION + "\n\nLos resultados de búsqueda no incluyen eso. Te recomiendo consultar con Registro."
+        r = armar_respuesta({"output": {"text": texto}, "citations": []})
+        self.assertTrue(r["sinInformacion"])
+        self.assertEqual(r["respuesta"], NO_ENCONTRE)
 
     def test_fuentes_repetidas_se_unen(self):
         cita = RESULTADO_BEDROCK["citations"][0]
@@ -282,10 +288,54 @@ class Charla(unittest.TestCase):
         self.assertFalse(r["sinInformacion"])
         self.assertEqual(falso.llamadas, [])
 
+    def test_pedidos_vagos_preguntan_el_tema(self):
+        for texto in ["Necesito informacion", "tengo una duda", "una pregunta", "me puedes ayudar?", "hola, necesito información"]:
+            self.assertIn("¿Sobre qué tema", charla_breve(texto) or "", texto)
+        self.assertIsNone(charla_breve("necesito información sobre becas"))
+
+    def test_mas_info_sigue_el_tema_anterior(self):
+        os.environ.update(KB_ID="kb", MODEL_ARN="arn")
+        falso = ClienteFalso([RESULTADO_BEDROCK])
+        lf._clientes["bedrock-agent-runtime"] = falso
+        datos = {"pregunta": "necesito mas infor", "anterior": "que pasa si repruebo una materia?"}
+        r = json.loads(lf.lambda_handler(evento("/preguntar", datos), None)["body"])
+        consulta = falso.llamadas[0]["input"]["text"]
+        self.assertIn("más detalles", consulta)
+        self.assertIn("repruebo una materia", consulta)
+        self.assertEqual(r["tema"], "que pasa si repruebo una materia?")
+
+    def test_mas_info_sin_tema_pregunta_cual(self):
+        falso = ClienteFalso([])
+        lf._clientes["bedrock-agent-runtime"] = falso
+        r = json.loads(lf.lambda_handler(evento("/preguntar", {"pregunta": "más info"}), None)["body"])
+        self.assertIn("¿Sobre qué tema", r["respuesta"])
+        self.assertEqual(falso.llamadas, [])
+
+    def test_respuesta_devuelve_el_tema(self):
+        os.environ.update(KB_ID="kb", MODEL_ARN="arn")
+        lf._clientes["bedrock-agent-runtime"] = ClienteFalso([RESULTADO_BEDROCK])
+        r = json.loads(lf.lambda_handler(evento("/preguntar", {"pregunta": "¿Requisitos?", "anterior": "x"}), None)["body"])
+        self.assertEqual(r["tema"], "¿Requisitos?")
+
+    def test_sin_informacion_conserva_el_tema_anterior(self):
+        os.environ.update(KB_ID="kb", MODEL_ARN="arn")
+        lf._clientes["bedrock-agent-runtime"] = ClienteFalso([{"output": {"text": SIN_INFORMACION}, "citations": []}])
+        r = json.loads(lf.lambda_handler(evento("/preguntar", {"pregunta": "¿Y el parqueadero?", "anterior": "becas"}), None)["body"])
+        self.assertEqual(r["tema"], "becas")
+
+    def test_graduacion_se_busca_con_terminos_del_reglamento(self):
+        os.environ.update(KB_ID="kb", MODEL_ARN="arn")
+        falso = ClienteFalso([RESULTADO_BEDROCK])
+        lf._clientes["bedrock-agent-runtime"] = falso
+        lf.lambda_handler(evento("/preguntar", {"pregunta": "como es proceso e graduacion?"}), None)
+        consulta = falso.llamadas[0]["input"]["text"]
+        self.assertTrue(consulta.startswith("como es proceso e graduacion?"))
+        self.assertIn("finalización de estudios", consulta)
+
     def test_frase_generica_de_bedrock_se_traduce(self):
         r = armar_respuesta({"output": {"text": "Sorry, I am unable to assist you with this request."}, "citations": []})
         self.assertTrue(r["sinInformacion"])
-        self.assertEqual(r["respuesta"], SIN_INFORMACION)
+        self.assertEqual(r["respuesta"], NO_ENCONTRE)
 
 
 class Sugerencias(unittest.TestCase):

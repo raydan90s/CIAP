@@ -10,7 +10,14 @@ import re
 ENCABEZADO = re.compile(r"\s*\[[^\[\]]*·\s*(?:Art[íi]culo|Disposici[óo]n)[^\[\]]*\]")
 ARTICULO_MENCIONADO = re.compile(r"Art[íi]culo\s+(\d+(?:\.\d+)?)", re.IGNORECASE)
 
+# Frase exacta que el PROMPT pide al modelo cuando no hay respuesta (sirve para detectarla).
 SIN_INFORMACION = "No tengo esa información en los reglamentos disponibles."
+# Lo que ve el estudiante en ese caso, en lugar de la frase del modelo y lo que agregue después.
+NO_ENCONTRE = "Perdona, no encontré eso en los reglamentos que tengo."
+PISTA_NO_ENCONTRE = (
+    "Busqué en los de Grado, Disciplina, Becas y Admisión. "
+    "¿Me lo preguntas con otras palabras o con el nombre del trámite?"
+)
 
 # Bedrock responde con esta frase fija (en inglés) cuando la búsqueda no trae nada útil o el
 # modelo se niega; para el usuario equivale a "no tengo esa información".
@@ -22,11 +29,37 @@ _SALUDO = r"(hola|holi|buen[oa]s?( d[ií]as| tardes| noches)?|hey|qu[eé] tal|sa
 _GRACIAS = r"(gracias|muchas gracias|mil gracias|grac[ií]as tomo|thanks|ok gracias|listo gracias|perfecto gracias)"
 _ADIOS = r"(chao|chau|adi[oó]s|hasta luego|nos vemos|bye)"
 _QUIEN = r"(qui[eé]n eres|qu[eé] eres|qu[eé] haces|qu[eé] puedes hacer|c[oó]mo funcionas|ayuda)"
+# Piden ayuda sin decir el tema: "necesito información", "tengo una duda".
+_VAGO = (
+    r"((necesito|quiero|quisiera|busco)( una| un poco de)? (informaci[oó]n|info\w*|ayuda)"
+    r"|(tengo|hay) una (duda|pregunta|consulta)|una (duda|pregunta|consulta)"
+    r"|informaci[oó]n|info|me (puedes )?ayudar|me ayudas|puedes ayudarme"
+    r"|quiero (preguntar|saber) algo)( por favor)?"
+)
 CHARLA = [
     (re.compile(rf"^{_SALUDO}( tomo)?$"), "saludo"),
     (re.compile(rf"^{_GRACIAS}( tomo)?$"), "gracias"),
     (re.compile(rf"^{_ADIOS}( tomo)?$"), "adios"),
     (re.compile(rf"^({_SALUDO} )?{_QUIEN}( tomo)?$"), "quien"),
+    (re.compile(rf"^({_SALUDO} )?(tomo )?{_VAGO}( tomo)?$"), "vago"),
+]
+
+# Piden seguir con el tema anterior: "más info", "necesito más información", "explícame más".
+SEGUIMIENTO = re.compile(
+    r"^((y )?(necesito|quiero|quisiera|dame|dime|me das|puedes darme|me puedes dar)( un poco de)? )?"
+    r"m[aá]s( informaci[oó]n| info\w*| detalles?| datos)?( por favor| sobre eso| de eso)?$"
+    r"|^(expl[ií]ca(me)?|cu[eé]ntame|dime) (m[aá]s|mejor)( por favor| sobre eso| de eso)?$"
+    r"|^y qu[eé] m[aá]s$"
+)
+
+# Palabras de los estudiantes que el reglamento dice de otra forma. Se agregan a la búsqueda
+# para que encuentre los artículos (p. ej. "graduación" está en "Finalización de estudios").
+TERMINOS = [
+    (re.compile(r"gradu|titul|t[ií]tulo|tesis|egres", re.I),
+     "finalización de estudios, unidad de integración curricular, emisión del título"),
+    (re.compile(r"\bjal(o|e|é|ar|ado|ada)\b|\bperd(í|i|er|o) (una |la )?materia", re.I),
+     "reprobar una asignatura"),
+    (re.compile(r"pasant[ií]a", re.I), "prácticas preprofesionales"),
 ]
 RESPUESTAS_CHARLA = {
     "saludo": "{saludo} Soy Tomo, ¡qué gusto saludarte! ¿En qué te puedo ayudar hoy?",
@@ -34,6 +67,10 @@ RESPUESTAS_CHARLA = {
         "¡Hola! Soy Tomo, tu asistente de reglamentos de ESPOL. Te ayudo con cualquier duda sobre "
         "Grado, Disciplina, Becas y Admisión, y siempre te digo el artículo y la página donde está "
         "la respuesta. ¿Qué te gustaría saber?"
+    ),
+    "vago": (
+        "¡Claro, con gusto te ayudo! ¿Sobre qué tema es tu duda? Puedo contarte sobre materias "
+        "y notas, graduación, becas, admisión o disciplina."
     ),
     "gracias": "¡De nada! Si te surge otra duda sobre el reglamento, aquí estoy.",
     "adios": "¡Hasta luego! Éxitos en el semestre.",
@@ -48,10 +85,26 @@ def _saludo_espejo(texto):
     return "¡Hola!"
 
 
+def _normalizar(pregunta):
+    texto = re.sub(r"[^\wáéíóúñü ]", " ", (pregunta or "").lower())
+    return re.sub(r"\s+", " ", texto).strip()
+
+
+def es_seguimiento(pregunta):
+    """"Más info", "explícame más"...: piden ampliar el tema anterior, sin decir cuál."""
+    texto = _normalizar(pregunta)
+    return bool(texto) and len(texto) <= 40 and bool(SEGUIMIENTO.match(texto))
+
+
+def con_terminos_del_reglamento(pregunta):
+    """Agrega a la pregunta las palabras con que el reglamento llama a lo que se pregunta."""
+    extras = [terminos for patron, terminos in TERMINOS if patron.search(pregunta)]
+    return f"{pregunta} (en el reglamento: {'; '.join(extras)})" if extras else pregunta
+
+
 def charla_breve(pregunta):
     """Respuesta fija si el mensaje es solo un saludo, agradecimiento o despedida; si no, None."""
-    texto = re.sub(r"[^\wáéíóúñü ]", " ", (pregunta or "").lower())
-    texto = re.sub(r"\s+", " ", texto).strip()
+    texto = _normalizar(pregunta)
     if not texto or len(texto) > 40:
         return None
     for patron, tipo in CHARLA:
@@ -263,6 +316,9 @@ def armar_respuesta(resultado):
         texto = SIN_INFORMACION
     sin_informacion = SIN_INFORMACION.lower().rstrip(".") in texto.lower()
     if sin_informacion:
+        # Lo que el modelo agregue después de la frase (oficinas, "mis resultados de búsqueda"...)
+        # no está respaldado por los reglamentos: se descarta.
+        texto = NO_ENCONTRE
         citas, segmentos = [], [{"texto": texto, "fuentes": []}]
     segmentos = [{**s, "texto": quitar_encabezados(s["texto"])} for s in segmentos]
     return {
