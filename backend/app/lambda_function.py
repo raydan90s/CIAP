@@ -31,6 +31,7 @@ import canal_twilio
 
 from rag import (
     NUMERO_DE_RESULTADOS,
+    RESPUESTA_GENERICA_BEDROCK,
     RESPUESTAS_CHARLA,
     SIN_INFORMACION,
     armar_respuesta,
@@ -188,6 +189,14 @@ def consultar(pregunta, session_id=None, perfil=None, voz=False, canal="web", an
             log("error_bedrock", detalle=str(error2), reintento=True)
             raise ErrorConsulta() from error2
 
+    if voz and RESPUESTA_GENERICA_BEDROCK.search(((resultado.get("output") or {}).get("text") or "")):
+        # Red de seguridad: si la versión para voz falla, se pide la normal (se recorta después).
+        log("voz_reintento_texto", canal=canal)
+        try:
+            resultado = bedrock.retrieve_and_generate(**{**parametros, "retrieveAndGenerateConfiguration": configuracion_rag(
+                os.environ["KB_ID"], os.environ["MODEL_ARN"], perfil, voz=False, seguimiento=seguimiento)})
+        except ClientError as error:
+            log("error_bedrock", detalle=str(error), reintentoTexto=True)
     cuerpo = armar_respuesta(resultado)
     reintento_sin_sesion = False
     if cuerpo["sinInformacion"] and "sessionId" in parametros:

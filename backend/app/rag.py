@@ -237,7 +237,9 @@ INSTRUCCIONES_VOZ = (
     "- Nombra en voz alta el artículo y el reglamento que respaldan la respuesta "
     '(por ejemplo: "Según el artículo 35 del Reglamento de Becas...").'
 )
-MAX_TOKENS_VOZ = 200
+# Margen de sobra: si el modelo se queda sin tokens antes de cerrar su formato, Bedrock no lo
+# entiende y responde "unable to assist". El largo lo controla recortar_para_llamada.
+MAX_TOKENS_VOZ = 400
 
 
 # "Más info": la búsqueda usa solo el tema (así encuentra los mismos artículos) y esta

@@ -381,6 +381,18 @@ class Charla(unittest.TestCase):
         r = json.loads(lf.lambda_handler(evento("/preguntar", {"pregunta": "hola"}), None)["body"])
         self.assertFalse(r["fin"])
 
+    def test_voz_fallida_se_reintenta_en_modo_texto(self):
+        os.environ.update(KB_ID="kb", MODEL_ARN="arn")
+        negativa = {"output": {"text": "Sorry, I am unable to assist you with this request."}, "citations": []}
+        falso = ClienteFalso([negativa, RESULTADO_BEDROCK])
+        lf._clientes["bedrock-agent-runtime"] = falso
+        lf._clientes["polly"] = type("P", (), {"synthesize_speech": lambda self, **k: (_ for _ in ()).throw(KeyError())})()
+        r = json.loads(lf.lambda_handler(evento("/preguntar", {"pregunta": "háblame de la admisión", "voz": True}), None)["body"])
+        prompt = lambda i: falso.llamadas[i]["retrieveAndGenerateConfiguration"]["knowledgeBaseConfiguration"]["generationConfiguration"]["promptTemplate"]["textPromptTemplate"]
+        self.assertIn("llamada de voz", prompt(0))
+        self.assertNotIn("llamada de voz", prompt(1))
+        self.assertFalse(r["sinInformacion"])
+
     def test_mas_info_sin_tema_pregunta_cual(self):
         falso = ClienteFalso([])
         lf._clientes["bedrock-agent-runtime"] = falso
@@ -497,7 +509,7 @@ class Voz(unittest.TestCase):
         from rag import INSTRUCCIONES_VOZ, configuracion_rag
         c = configuracion_rag("kb", "arn", None, voz=True)["knowledgeBaseConfiguration"]["generationConfiguration"]
         self.assertIn(INSTRUCCIONES_VOZ, c["promptTemplate"]["textPromptTemplate"])
-        self.assertEqual(c["inferenceConfig"]["textInferenceConfig"]["maxTokens"], 200)
+        self.assertEqual(c["inferenceConfig"]["textInferenceConfig"]["maxTokens"], 400)
         self.assertNotIn(INSTRUCCIONES_VOZ, prompt_con_perfil(None))
 
     def test_preguntar_en_llamada_devuelve_audio(self):
