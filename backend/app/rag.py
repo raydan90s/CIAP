@@ -26,17 +26,26 @@ CHARLA = [
     (re.compile(rf"^{_SALUDO}( tomo)?$"), "saludo"),
     (re.compile(rf"^{_GRACIAS}( tomo)?$"), "gracias"),
     (re.compile(rf"^{_ADIOS}( tomo)?$"), "adios"),
-    (re.compile(rf"^({_SALUDO} )?{_QUIEN}( tomo)?$"), "saludo"),
+    (re.compile(rf"^({_SALUDO} )?{_QUIEN}( tomo)?$"), "quien"),
 ]
 RESPUESTAS_CHARLA = {
-    "saludo": (
-        "¡Hola! Soy Tomo. Respondo preguntas sobre los reglamentos de ESPOL (Grado, Disciplina, "
-        "Becas y Admisión), siempre con el artículo y la página exacta. Por ejemplo: "
-        "«¿Qué pasa si repruebo una materia por tercera vez?»"
+    "saludo": "{saludo} Soy Tomo, ¡qué gusto saludarte! ¿En qué te puedo ayudar hoy?",
+    "quien": (
+        "¡Hola! Soy Tomo, tu asistente de reglamentos de ESPOL. Te ayudo con cualquier duda sobre "
+        "Grado, Disciplina, Becas y Admisión, y siempre te digo el artículo y la página donde está "
+        "la respuesta. ¿Qué te gustaría saber?"
     ),
     "gracias": "¡De nada! Si te surge otra duda sobre el reglamento, aquí estoy.",
     "adios": "¡Hasta luego! Éxitos en el semestre.",
 }
+
+
+def _saludo_espejo(texto):
+    """Devuelve el saludo con el que conviene contestar: "buenas noches" → "¡Buenas noches!"."""
+    for clave, saludo in (("d", "¡Buenos días!"), ("t", "¡Buenas tardes!"), ("n", "¡Buenas noches!")):
+        if re.match(rf"^buen[oa]s? {clave}", texto):
+            return saludo
+    return "¡Hola!"
 
 
 def charla_breve(pregunta):
@@ -47,7 +56,7 @@ def charla_breve(pregunta):
         return None
     for patron, tipo in CHARLA:
         if patron.match(texto):
-            return RESPUESTAS_CHARLA[tipo]
+            return RESPUESTAS_CHARLA[tipo].replace("{saludo}", _saludo_espejo(texto))
     return None
 
 PROMPT = """Eres el asistente de reglamentos de la ESPOL. Respondes preguntas de estudiantes.

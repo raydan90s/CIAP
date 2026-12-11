@@ -11,7 +11,7 @@ export const puedeLlamar =
   Boolean(Reconocimiento) && typeof navigator !== 'undefined' && Boolean(navigator.mediaDevices?.getUserMedia)
 
 export const FRASES = {
-  saludo: '¡Hola! Soy Tomo. Pregúntame lo que quieras sobre los reglamentos de Espol.',
+  saludo: '¡Hola! Soy Tomo, ¡qué gusto saludarte! ¿En qué te puedo ayudar hoy con los reglamentos de Espol?',
   relleno: ['Déjame revisar el reglamento.', 'Un momento, lo busco.', 'Dame un segundo, reviso los artículos.'],
   sigues: '¿Sigues ahí? Puedes preguntarme por becas, admisión, disciplina o grado.',
   adios: 'Voy a colgar. ¡Éxitos en el semestre!',
