@@ -39,7 +39,7 @@ DESPEDIDA = re.compile(
 
 BIENVENIDA_TELEFONO = "¡Hola! Soy Tomo, ¡qué gusto saludarte! ¿En qué te puedo ayudar hoy con los reglamentos de Espol?"
 OTRA_PREGUNTA = "¿Tienes otra pregunta?"
-NO_TE_ESCUCHE = "No te escuché. Pregúntame, por ejemplo, qué pasa si repruebo una materia por tercera vez."
+NO_TE_ESCUCHE = "Perdona, no te alcancé a escuchar. ¿Me lo repites? Puedes preguntarme sobre becas, admisión, disciplina o grado."
 ADIOS_TELEFONO = "Gracias por llamar. ¡Éxitos en el semestre!"
 SOLO_TEXTO = "Por ahora solo leo mensajes de texto. Escríbeme tu pregunta sobre los reglamentos de ESPOL."
 REINICIADO = "Listo, empecemos de nuevo. ¿Qué quieres saber de los reglamentos?"

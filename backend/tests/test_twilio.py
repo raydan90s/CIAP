@@ -157,7 +157,7 @@ class Telefono(Base):
 
     def test_silencios_y_despedida(self):
         r = lf.lambda_handler(evento("/twilio/voz", {"CallSid": "CA1"}, "s=&n=0"), None)
-        self.assertIn("No te escuché", r["body"])
+        self.assertIn("no te alcancé a escuchar", r["body"])
         r = lf.lambda_handler(evento("/twilio/voz", {"CallSid": "CA1"}, "s=&n=1"), None)
         self.assertIn("<Hangup/>", r["body"])
         r = lf.lambda_handler(evento("/twilio/voz", {"CallSid": "CA1", "SpeechResult": "No, gracias."}, "s=x&n=0"), None)
