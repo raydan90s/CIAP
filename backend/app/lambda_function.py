@@ -1,8 +1,8 @@
 """Lambda del Asistente de Reglamentos ESPOL (Grupo 10 · CIAP).
 
 Rutas (API Gateway HTTP API, payload 2.0):
-  POST /preguntar  {"pregunta": str, "sessionId"?: str, "perfil"?: {carrera, nivel, estilo, recuerdos}}
-                   -> {"respuesta", "sinInformacion", "segmentos", "citas", "sessionId"}
+  POST /preguntar  {"pregunta": str, "sessionId"?: str, "cliente"?: str, "perfil"?: {carrera, nivel, estilo, recuerdos}}
+                   -> {"respuesta", "sinInformacion", "segmentos", "citas", "sessionId", "pausa"?: segundos}
   POST /feedback   {"pregunta", "respuesta", "util": bool, "sessionId"?, "comentario"?}
                    -> {"ok": true, "guardado": bool}
   POST /sugerir    {"nombre", "enlace"?, "comentario"?, "pdf"? (base64), "nombreArchivo"?}
@@ -14,6 +14,8 @@ Rutas (API Gateway HTTP API, payload 2.0):
 
 "Llamar a Tomo": /preguntar con "voz": true pide una respuesta corta para escuchar y la
 devuelve también como audio ("audio": base64 mp3), en la misma llamada para no sumar latencia.
+
+Demasiadas solicitudes en pocos segundos -> 429 (ver proteccion.py).
 
 Si el evento no trae ruta (por ejemplo, el evento de prueba de la consola
 de Lambda con solo "body"), se trata como POST /preguntar.
@@ -28,6 +30,7 @@ import time
 import uuid
 
 import canal_twilio
+import proteccion
 
 from rag import (
     NUMERO_DE_RESULTADOS,
@@ -70,10 +73,10 @@ def cliente(nombre):
     return _clientes[nombre]
 
 
-def responder(codigo, datos):
+def responder(codigo, datos, cabeceras=None):
     return {
         "statusCode": codigo,
-        "headers": {"Content-Type": "application/json; charset=utf-8"},
+        "headers": {"Content-Type": "application/json; charset=utf-8", **(cabeceras or {})},
         "body": json.dumps(datos, ensure_ascii=False),
     }
 
@@ -249,7 +252,7 @@ def consultar(pregunta, session_id=None, perfil=None, voz=False, canal="web", an
     return cuerpo
 
 
-def preguntar(datos):
+def preguntar(datos, ip=""):
     pregunta = str(datos.get("pregunta", "")).strip()
     session_id = datos.get("sessionId") or None
     en_llamada = datos.get("voz") is True
@@ -257,9 +260,17 @@ def preguntar(datos):
         return responder(400, {"error": "Falta la pregunta."})
     if len(pregunta) > MAX_PREGUNTA:
         return responder(400, {"error": f"La pregunta supera los {MAX_PREGUNTA} caracteres."})
+    anterior = str(datos.get("anterior") or "").strip()[:MAX_TEMA] or None
+    # Cada navegador manda su propio id: si uno juega con Tomo, la pausa no cae sobre todos los
+    # que comparten la IP del campus. Cambiar el id no evita el límite de ráfagas, que va por IP.
+    navegador = str(datos.get("cliente") or "")[:64]
     try:
-        cuerpo = consultar(pregunta, session_id, datos.get("perfil"), voz=en_llamada,
-                           canal="llamada-web" if en_llamada else "web", anterior=datos.get("anterior"))
+        cuerpo = proteccion.conversar(
+            pregunta, f"web|{ip}|{navegador}" if navegador else None, lambda: cliente("dynamodb"),
+            lambda: consultar(pregunta, session_id, datos.get("perfil"), voz=en_llamada,
+                              canal="llamada-web" if en_llamada else "web", anterior=anterior),
+            log, session_id=session_id, tema=anterior,
+        )
     except ErrorConsulta:
         return responder(502, {"error": "No se pudo procesar la pregunta. Intenta de nuevo."})
     if en_llamada:
@@ -379,6 +390,12 @@ def lambda_handler(event, context):
     if ruta.endswith("/twilio/voz"):
         return canal_twilio.llamada(event, consultar, ErrorConsulta, log)
 
+    # Antes de leer el cuerpo: lo que se rechaza cuesta lo mínimo.
+    ip = http.get("sourceIp") or ""
+    grupo = next((g for g in ("/feedback", "/sugerir", "/voz", "/preguntar") if ruta.endswith(g)), None)
+    if grupo and proteccion.permitir(lambda: cliente("dynamodb"), grupo, ip, log):
+        return responder(429, {"error": proteccion.MUY_RAPIDO}, {"Retry-After": str(proteccion.VENTANA)})
+
     try:
         datos = leer_cuerpo(event)
     except (ValueError, TypeError, UnicodeDecodeError):
@@ -391,5 +408,5 @@ def lambda_handler(event, context):
     if ruta.endswith("/voz"):
         return voz(datos)
     if ruta.endswith("/preguntar"):
-        return preguntar(datos)
+        return preguntar(datos, ip)
     return responder(404, {"error": "Ruta no encontrada."})

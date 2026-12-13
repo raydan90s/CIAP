@@ -117,6 +117,7 @@ CIAP/
 ├── backend/
 │   ├── app/lambda_function.py   # rutas /preguntar, /feedback, /sugerir, /voz, /salud
 │   ├── app/rag.py               # prompt, Bedrock, citas, charla breve y texto para voz
+│   ├── app/proteccion.py        # límite de ráfagas por cliente y pausa de 20 s si juegan con el bot
 │   ├── app/canal_twilio.py      # WhatsApp, SMS y llamada telefónica (TwiML, firma de Twilio)
 │   ├── tests/                   # python -m unittest (sin AWS)
 │   ├── desplegar.py             # despliega/actualiza todo con boto3 (el que usamos)
@@ -228,7 +229,7 @@ python evaluacion/evaluar.py --api https://XXXX.execute-api.us-east-1.amazonaws.
 
 | Método | Ruta | Recibe | Devuelve |
 |---|---|---|---|
-| POST | `/preguntar` | `{ pregunta, sessionId?, perfil?, voz? }` | `{ respuesta, sinInformacion, segmentos[], citas[], sessionId, audio? }` |
+| POST | `/preguntar` | `{ pregunta, sessionId?, cliente?, perfil?, voz? }` | `{ respuesta, sinInformacion, segmentos[], citas[], sessionId, audio?, pausa? }` |
 | POST | `/voz` | `{ texto }` (máx. 600) | `{ audio }` (mp3 en base64, Amazon Polly) |
 | POST | `/feedback` | `{ util, pregunta, respuesta, sessionId?, comentario? }` | `{ ok, guardado }` |
 | POST | `/sugerir` | `{ nombre, enlace?, comentario?, pdf? (base64, máx. 4 MB) }` | `{ ok, id }` |
@@ -238,6 +239,17 @@ python evaluacion/evaluar.py --api https://XXXX.execute-api.us-east-1.amazonaws.
 
 Con `voz: true` (en una llamada) la respuesta es corta, sin viñetas, nombra el artículo en voz alta
 y trae el audio en la misma petición para no sumar latencia.
+
+**Protección contra abuso** ([`proteccion.py`](backend/app/proteccion.py)). No hay un máximo por hora ni
+por día; usar Tomo con normalidad nunca bloquea.
+
+- **Ráfagas:** en 5 segundos, hasta 10 preguntas por IP en la web (muchos estudiantes comparten la del
+  campus) y 5 mensajes por número en WhatsApp. Al pasarse, la web recibe `429` y WhatsApp un solo aviso.
+  Aparte, API Gateway limita toda la API a 5 solicitudes por segundo, con ráfagas de 10.
+- **Pausa de 20 segundos:** al tercer mensaje seguido sin sentido o repetido, o al cuarto que no está en
+  los reglamentos, Tomo avisa y deja de responder. `pausa` trae los segundos que faltan. Una respuesta
+  con citas pone la cuenta en cero. En la web es por navegador (`cliente`, un id al azar).
+- Las llamadas telefónicas no usan estos dos límites, solo el de API Gateway.
 
 Cada cita trae: `{ id, documento, titulo, archivo, articulo, pagina, paginaFin, texto }`.
 

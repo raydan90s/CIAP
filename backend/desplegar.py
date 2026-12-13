@@ -75,7 +75,7 @@ def asegurar_rol(iam, cuenta, kb_id, arn_tabla, arn_sugerencias, arn_sesiones):
             {"Sid": "GuardarOpiniones", "Effect": "Allow", "Action": ["dynamodb:PutItem"], "Resource": arn_tabla},
             {"Sid": "GuardarSugerencias", "Effect": "Allow", "Action": ["dynamodb:PutItem"], "Resource": arn_sugerencias},
             {"Sid": "MemoriaDeChats", "Effect": "Allow",
-             "Action": ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:DeleteItem"], "Resource": arn_sesiones},
+             "Action": ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:DeleteItem"], "Resource": arn_sesiones},
             # Solo puede ESCRIBIR en pendientes/: nunca toca las carpetas que lee la KB.
             {"Sid": "SubirPdfSugerido", "Effect": "Allow", "Action": ["s3:PutObject"],
              "Resource": f"arn:aws:s3:::{BUCKET}/pendientes/*"},

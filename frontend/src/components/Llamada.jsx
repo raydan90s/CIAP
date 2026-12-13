@@ -12,6 +12,7 @@ const ROTULOS = {
   pensando: 'Buscando en los reglamentos…',
   hablando: 'Tomo está hablando',
   silenciado: 'Micrófono silenciado',
+  pausa: 'Tomo está en pausa',
   'sin-permiso': 'Sin acceso al micrófono',
 }
 
@@ -191,6 +192,10 @@ export default function Llamada({ onColgar, onPreguntar, onFuente, abrirFuenteSo
           // "Ya podemos dejarlo hasta aquí": Tomo ya se despidió, se cuelga.
           if (vivo) colgarRef.current()
           return
+        }
+        if (r.pausa) {
+          cambiar('pausa')
+          await esperar(r.pausa * 1000)
         }
         await esperar(250)
       }

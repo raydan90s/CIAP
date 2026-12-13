@@ -51,6 +51,16 @@ class DynamoFalso:
     def put_item(self, TableName, Item):
         self.items[Item["id"]["S"]] = Item
 
+    def update_item(self, TableName, Key, UpdateExpression, ExpressionAttributeValues, ReturnValues):
+        item = self.items.setdefault(Key["id"]["S"], {"id": Key["id"], "n": {"N": "0"}})
+        item["n"] = {"N": str(int(item["n"]["N"]) + int(ExpressionAttributeValues[":uno"]["N"]))}
+        item["expira"] = ExpressionAttributeValues[":expira"]
+        return {"Attributes": {"n": item["n"], "expira": item["expira"]}}
+
+    def sesiones(self):
+        """Solo la memoria de los chats, sin los contadores de proteccion.py."""
+        return {k: v for k, v in self.items.items() if "#" not in k}
+
     def delete_item(self, TableName, Key):
         self.items.pop(Key["id"]["S"], None)
 
@@ -98,7 +108,7 @@ class WhatsApp(Base):
         lf.lambda_handler(evento("/twilio/whatsapp", params), None)
         r = lf.lambda_handler(evento("/twilio/whatsapp", {**params, "Body": "nuevo"}), None)
         self.assertIn("empecemos de nuevo", r["body"])
-        self.assertEqual(self.ddb.items, {})
+        self.assertEqual(self.ddb.sesiones(), {})
 
     def test_sms_sin_formato_de_whatsapp(self):
         self.bedrock(RESULTADO_BEDROCK)
@@ -129,7 +139,7 @@ class WhatsApp(Base):
         params = {"From": "whatsapp:+593991234567", "Body": "¿Requisitos?"}
         lf.lambda_handler(evento("/twilio/whatsapp", params), None)
         lf.lambda_handler(evento("/twilio/whatsapp", {**params, "Body": "¿Y el parqueadero?"}), None)
-        (item,) = self.ddb.items.values()
+        (item,) = self.ddb.sesiones().values()
         self.assertNotIn("sessionId", item)
         self.assertEqual(item["tema"]["S"], "¿Requisitos?")
 

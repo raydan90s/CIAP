@@ -1,9 +1,21 @@
+import { guardar, leer } from './almacen.js'
 import { respuestaDemo } from './demo.js'
 
 const API_URL = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '')
 
 /** Sin VITE_API_URL la página funciona con respuestas de ejemplo (modo demo). */
 export const modoDemo = !API_URL
+
+// Id al azar de este navegador, sin datos personales: si alguien juega con Tomo, la pausa es solo
+// para ese navegador y no para todos los que comparten la red del campus.
+let cliente = null
+function idCliente() {
+  if (!cliente) {
+    cliente = leer('tomo:cliente', null) || crypto.randomUUID?.() || `${Date.now()}-${Math.random()}`
+    guardar('tomo:cliente', cliente)
+  }
+  return cliente
+}
 
 async function post(ruta, datos, ms = 35000) {
   const control = new AbortController()
@@ -16,6 +28,7 @@ async function post(ruta, datos, ms = 35000) {
       signal: control.signal,
     })
     const cuerpo = await r.json().catch(() => ({}))
+    if (r.status === 429) throw new Error(cuerpo.error || 'Hay muchas consultas en este momento. Espera unos segundos e intenta de nuevo.')
     if (!r.ok) throw new Error(cuerpo.error || `Error del servidor (${r.status})`)
     return cuerpo
   } catch (e) {
@@ -30,7 +43,7 @@ async function post(ruta, datos, ms = 35000) {
 /** Con { voz: true } (en una llamada) la respuesta es corta y trae "audio" (mp3 en base64). */
 export function preguntar(pregunta, sessionId, perfil, { voz = false, anterior } = {}) {
   if (modoDemo) return respuestaDemo(pregunta, sessionId)
-  const datos = { pregunta, sessionId, perfil, ...(anterior && { anterior }) }
+  const datos = { pregunta, sessionId, cliente: idCliente(), perfil, ...(anterior && { anterior }) }
   return post('/preguntar', voz ? { ...datos, voz } : datos)
 }
 

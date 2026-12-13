@@ -26,6 +26,7 @@ import urllib.request
 from urllib.parse import parse_qsl, quote, urlencode
 from xml.sax.saxutils import escape, quoteattr
 
+import proteccion
 from rag import NO_ENCONTRE, OFRECER_MAS, PISTA_NO_ENCONTRE, texto_para_voz
 
 MAX_MENSAJE = 1500  # Twilio corta en 1600 caracteres
@@ -223,33 +224,48 @@ def whatsapp(event, consultar, cliente, ErrorConsulta, log):
     ddb = cliente("dynamodb")
     clave = clave_privada(origen, token)
 
+    # Ráfaga: se avisa una vez y el resto no recibe respuesta (contestar cada uno sería peor).
+    exceso = proteccion.permitir(lambda: ddb, "whatsapp", origen, log)
+    if exceso:
+        return twiml(f"<Message>{escape(proteccion.MUY_RAPIDO)}</Message>" if exceso == 1 else "")
+
     if not texto:
         return twiml(f"<Message>{escape(SOLO_TEXTO)}</Message>")
     if REINICIAR.match(texto):
         borrar_sesion(ddb, tabla, clave)
         return twiml(f"<Message>{escape(REINICIADO)}</Message>")
 
-    # Mientras Bedrock busca, el usuario ve "escribiendo…" (solo WhatsApp; SMS no tiene).
-    hilo = _escribiendo_en_segundo_plano(parametros, token, log) if es_whatsapp else None
-    try:
-        return _responder(texto, canal, es_whatsapp, ddb, tabla, clave, consultar, ErrorConsulta, log)
-    finally:
-        # La Lambda se congela al responder: el aviso tiene que salir ANTES que la respuesta,
-        # o los puntitos aparecerían después de ella.
-        if hilo:
-            hilo.join(ESPERA_ESCRIBIENDO)
+    def consultar_avisando(*args, **kwargs):
+        # Mientras Bedrock busca, el usuario ve "escribiendo…" (solo WhatsApp; SMS no tiene).
+        # Va aquí y no antes: durante una pausa no hay nada que escribir.
+        hilo = _escribiendo_en_segundo_plano(parametros, token, log) if es_whatsapp else None
+        try:
+            return consultar(*args, **kwargs)
+        finally:
+            # La Lambda se congela al responder: el aviso tiene que salir ANTES que la respuesta,
+            # o los puntitos aparecerían después de ella.
+            if hilo:
+                hilo.join(ESPERA_ESCRIBIENDO)
+
+    return _responder(texto, origen, canal, es_whatsapp, ddb, tabla, clave, consultar_avisando, ErrorConsulta, log)
 
 
-def _responder(texto, canal, es_whatsapp, ddb, tabla, clave, consultar, ErrorConsulta, log):
+def _responder(texto, origen, canal, es_whatsapp, ddb, tabla, clave, consultar, ErrorConsulta, log):
     try:
         session_id, tema = leer_sesion(ddb, tabla, clave)
     except Exception as error:  # la memoria es opcional: sin ella igual se responde
         log("error_sesion", detalle=str(error))
         session_id, tema = None, None
     try:
-        cuerpo = consultar(texto, session_id, None, voz=False, canal=canal, anterior=tema)
+        cuerpo = proteccion.conversar(
+            texto, origen, lambda: ddb,
+            lambda: consultar(texto, session_id, None, voz=False, canal=canal, anterior=tema),
+            log, session_id=session_id, tema=tema,
+        )
     except ErrorConsulta:
         return twiml(f"<Message>{escape(FALLO)}</Message>")
+    if cuerpo.get("enPausa"):  # la pausa ya se avisó: silencio hasta que termine
+        return twiml("")
     try:
         guardar_sesion(ddb, tabla, clave, cuerpo.get("sessionId"), cuerpo.get("tema"))
     except Exception as error:

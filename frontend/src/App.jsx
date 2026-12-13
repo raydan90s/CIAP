@@ -43,6 +43,7 @@ export default function App() {
   const [mensajes, setMensajes] = useState([])
   const [sessionId, setSessionId] = useState(null)
   const [ocupado, setOcupado] = useState(false)
+  const [pausa, setPausa] = useState(0) // segundos que faltan para que Tomo vuelva a responder
   const [seleccion, setSeleccion] = useState(null) // { mensajeId, fuenteId }
   const [cajon, setCajon] = useState(false)
   const [config, setConfig] = useState(null) // pestaña abierta o null
@@ -60,6 +61,12 @@ export default function App() {
     if (ocupado || !mensajes.some((m) => m.estado === 'listo')) return
     setConversaciones(guardarConversacion(conversacionId, mensajes))
   }, [mensajes, ocupado, conversacionId])
+
+  useEffect(() => {
+    if (pausa <= 0) return
+    const t = setTimeout(() => setPausa((s) => s - 1), 1000)
+    return () => clearTimeout(t)
+  }, [pausa])
 
   const cita = seleccion && mensajes.find((m) => m.id === seleccion.mensajeId)?.citas?.find((c) => c.id === seleccion.fuenteId)
 
@@ -85,6 +92,7 @@ export default function App() {
         const { audio, ...r } = await preguntar(pregunta, sessionId, perfilParaApi(prefs), { voz, anterior })
         const ms = Math.round(performance.now() - inicio)
         setSessionId(r.sessionId || null)
+        setPausa(r.pausa || 0)
         setMensajes((lista) => lista.map((m) => (m.id === idAsistente ? { ...m, ...r, ms, estado: 'listo' } : m)))
         registrar({
           tipo: 'pregunta',
@@ -286,8 +294,8 @@ export default function App() {
                 callar()
                 setLlamada(true)
               }}
-              ocupado={ocupado}
-              placeholder={mensajes.length ? 'Pregunta otra cosa…' : escritorio ? 'Escribe tu pregunta sobre el reglamento…' : 'Escribe tu pregunta…'}
+              ocupado={ocupado || pausa > 0}
+              placeholder={pausa > 0 ? `Tomo vuelve en ${pausa} s…` : mensajes.length ? 'Pregunta otra cosa…' : escritorio ? 'Escribe tu pregunta sobre el reglamento…' : 'Escribe tu pregunta…'}
             />
           </div>
         </div>
