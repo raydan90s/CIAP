@@ -14,7 +14,12 @@ const ROTULOS = {
   silenciado: 'Micrófono silenciado',
   pausa: 'Tomo está en pausa',
   'sin-permiso': 'Sin acceso al micrófono',
+  'sin-voz': 'No te puedo entender',
 }
+
+// Micrófono con voz: nivel (0–1) y cuántas muestras de 100 ms por encima hacen "habló ~1 s".
+const NIVEL_DE_VOZ = 0.2
+const MUESTRAS_DE_VOZ = 10
 
 const al = (lista) => lista[Math.floor(Math.random() * lista.length)]
 const reloj = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
@@ -36,6 +41,7 @@ export default function Llamada({ onColgar, onPreguntar, onFuente, abrirFuenteSo
   const [turno, setTurno] = useState(null) // { pregunta, respuesta?, cita?, mensajeId? }
   const [subtitulo, setSubtitulo] = useState('')
   const [silenciado, setSilenciado] = useState(false)
+  const [fallo, setFallo] = useState('') // código del navegador cuando no reconoce la voz
   const [segundos, setSegundos] = useState(0)
 
   // Refs: el bucle de la llamada vive fuera del ciclo de render.
@@ -120,10 +126,21 @@ export default function Llamada({ onColgar, onPreguntar, onFuente, abrirFuenteSo
       await decir(FRASES.saludo)
       // El resto de frases fijas se piden ya, en orden, para que suenen sin espera.
       ;(async () => {
-        for (const f of [...FRASES.relleno, FRASES.sigues, FRASES.error, FRASES.adios]) if (vivo) await audioDeFrase(f)
+        for (const f of [...FRASES.relleno, FRASES.sigues, FRASES.error, FRASES.adios, FRASES.sinVoz]) if (vivo) await audioDeFrase(f)
       })()
 
+      // Antes, la llamada se quedaba en "Te escucho" para siempre si el navegador no podía
+      // reconocer la voz. Ahora Tomo lo dice y explica qué hacer.
+      const sinVoz = async (codigo) => {
+        console.warn('Llamada: el navegador no reconoce la voz:', codigo)
+        setFallo(codigo)
+        await decir(FRASES.sinVoz, { mostrar: false })
+        if (vivo) cambiar('sin-voz')
+      }
+
+      const buffer = new Uint8Array(512)
       let silencios = 0
+      let sordos = 0 // turnos seguidos en que se oyó voz pero el navegador no dio texto
       while (vivo) {
         if (silenciadoRef.current) {
           cambiar('silenciado')
@@ -132,17 +149,33 @@ export default function Llamada({ onColgar, onPreguntar, onFuente, abrirFuenteSo
         }
         cambiar('escuchando')
         setOido('')
+        let muestras = 0
+        const oreja = microfono
+          ? setInterval(() => {
+              if (nivelDe(microfono, buffer) > NIVEL_DE_VOZ) muestras += 1
+            }, 100)
+          : null
         const h = escuchar({ alParcial: setOido })
         actual.current = h.cancelar
         let texto
         try {
           texto = await h.promesa
-        } catch {
-          if (vivo) cambiar('sin-permiso')
+        } catch (error) {
+          if (!vivo) return
+          if (error?.tipo === 'voz') await sinVoz(error.codigo)
+          else cambiar('sin-permiso')
           return
+        } finally {
+          clearInterval(oreja)
         }
         if (!vivo) return
         if (texto === null) continue // silenciado o interrumpido
+        // Se oyó hablar ~1 s y el navegador no dio nada, dos veces: falla sin avisar.
+        sordos = !texto && muestras >= MUESTRAS_DE_VOZ ? sordos + 1 : 0
+        if (sordos >= 2) {
+          await sinVoz('sin-texto')
+          return
+        }
         if (!texto) {
           silencios += 1
           if (silencios === 2) await decir(FRASES.sigues)
@@ -289,9 +322,15 @@ export default function Llamada({ onColgar, onPreguntar, onFuente, abrirFuenteSo
             >
               {estado === 'sin-permiso'
                 ? 'Permite el micrófono en tu navegador para hablar con Tomo.'
-                : texto || (estado === 'escuchando' ? 'Habla cuando quieras…' : '')}
+                : estado === 'sin-voz'
+                  ? 'Tu navegador no pudo convertir tu voz en texto. Prueba la llamada en Chrome o Edge, o cuelga y escríbele tu pregunta a Tomo.'
+                  : texto || (estado === 'escuchando' ? 'Habla cuando quieras…' : '')}
             </motion.p>
           </AnimatePresence>
+
+          {estado === 'sin-voz' && fallo && (
+            <p className="font-mono text-[0.75rem] text-tinta-3">Código del navegador: {fallo}</p>
+          )}
 
           {turno?.cita && estado === 'hablando' && (
             <motion.button

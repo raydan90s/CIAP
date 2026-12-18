@@ -16,6 +16,7 @@ export const FRASES = {
   sigues: '¿Sigues ahí? Puedes preguntarme por becas, admisión, disciplina o grado.',
   adios: 'Voy a colgar. ¡Éxitos en el semestre!',
   error: 'Perdón, no pude consultar los reglamentos. ¿Me lo repites?',
+  sinVoz: 'Perdón, tu navegador no me deja entender lo que dices. Prueba con Chrome o Edge, o escríbeme tu pregunta.',
 }
 
 // Palabras de charla: si TODO lo dicho son estas, Tomo no va a buscar en el reglamento y no
@@ -55,18 +56,52 @@ export function audioDeFrase(texto) {
   return cache.get(texto)
 }
 
+// Errores que no dejan hablar con Tomo. "service-not-allowed" no es del micrófono (ese permiso ya se
+// dio): es el navegador negando su servicio de voz, como Brave u Opera.
+const SIN_MICROFONO = ['not-allowed', 'audio-capture']
+const SIN_VOZ = ['network', 'service-not-allowed', 'language-not-supported', 'bad-grammar']
+// Si el reconocimiento no da ni un resultado ni termina en este tiempo, se quedó colgado.
+// (Con silencio, Chrome termina solo a los ~8 s.)
+export const MS_SIN_RESPUESTA = 15000
+
+/** Error de escuchar(): tipo "microfono" (sin permiso) o "voz" (el navegador no reconoce). */
+export class ErrorDeEscucha extends Error {
+  constructor(tipo, codigo) {
+    super(codigo)
+    this.tipo = tipo
+    this.codigo = codigo
+  }
+}
+
 /**
  * Escucha un turno. La promesa da el texto dicho, '' si hubo silencio o null si se canceló;
- * falla solo si no hay permiso de micrófono.
+ * falla con ErrorDeEscucha si no hay micrófono o si el navegador no puede reconocer la voz.
  */
 export function escuchar({ alParcial }) {
   let r
   let listo = false
   let resolver
+  let reloj = null
   const promesa = new Promise((resolve, reject) => {
+    const fallar = (tipo, codigo) => {
+      if (listo) return
+      listo = true
+      clearTimeout(reloj)
+      reject(new ErrorDeEscucha(tipo, codigo))
+      try {
+        r.abort()
+      } catch {
+        /* ya terminó */
+      }
+    }
+    const vigilar = () => {
+      clearTimeout(reloj)
+      reloj = setTimeout(() => fallar('voz', 'sin-respuesta'), MS_SIN_RESPUESTA)
+    }
     resolver = (v) => {
       if (listo) return
       listo = true
+      clearTimeout(reloj)
       resolve(v)
     }
     r = new Reconocimiento()
@@ -76,6 +111,7 @@ export function escuchar({ alParcial }) {
     let final = ''
     let parcial = ''
     r.onresult = (e) => {
+      vigilar()
       final = ''
       parcial = ''
       for (const x of e.results) {
@@ -85,14 +121,14 @@ export function escuchar({ alParcial }) {
       alParcial?.(`${final}${parcial}`.trim())
     }
     r.onerror = (e) => {
-      if (['not-allowed', 'service-not-allowed', 'audio-capture'].includes(e.error) && !listo) {
-        listo = true
-        reject(new Error(e.error))
-      }
+      if (SIN_MICROFONO.includes(e.error)) fallar('microfono', e.error)
+      else if (SIN_VOZ.includes(e.error)) fallar('voz', e.error)
+      // "no-speech" y "aborted": silencio o cancelación, onend lo resuelve.
     }
     r.onend = () => resolver(`${final || parcial}`.trim())
     try {
       r.start()
+      vigilar()
     } catch {
       resolver('')
     }
